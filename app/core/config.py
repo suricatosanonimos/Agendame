@@ -13,15 +13,58 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 
 # ======================================================
+# URL_FOR RELATIVO (Codespaces / proxy reverso)
+# ======================================================
+# Substitui o url_for do Starlette no Jinja2 para gerar
+# caminhos relativos em vez de URLs absolutas.
+#
+# Problema original: atrás de um proxy (Codespaces), o FastAPI
+# "acha" que está em localhost:8000 e gera links assim:
+#     <a href="http://localhost:8000/trial">
+# Resultando em ERR_CONNECTION_REFUSED no navegador do usuário.
+#
+# Solução: gerar <a href="/trial"> e o navegador completa o
+# domínio público automaticamente.
+# ======================================================
+
+_url_for_app_ref = {"app": None}
+
+
+def relative_url_for(name, *args, **kwargs):
+    """
+    Gera caminho relativo (ex: "/trial") para uma rota.
+
+    Compatível com a assinatura do url_for do Starlette:
+        url_for(name, **path_params)  # ex: url_for("user", id=5)
+    """
+    app = _url_for_app_ref["app"]
+    if app is None:
+        # Fallback: retorna apenas o path com o nome
+        return f"/{name}"
+
+    try:
+        return app.url_path_for(name, **kwargs)
+    except Exception as e:
+        print(f"[url_for] Erro ao gerar path para '{name}': {e}")
+        return f"/{name}"
+
+
+def bind_app_to_templates(app):
+    """Vincula o app FastAPI ao url_for global do Jinja2."""
+    _url_for_app_ref["app"] = app
+    templates.env.globals["url_for"] = relative_url_for
+
+
+# ======================================================
 class TemplatesConfig:
     """Configuração dos templates Jinja2 para FastAPI."""
 
     def __init__(self):
         # Este arquivo está em: <PROJECT_ROOT>/app/core/config.py
-        #   abspath(__file__) = <PROJECT_ROOT>/app/core/config.py
-        #   dirname 1         = <PROJECT_ROOT>/app/core
-        #   dirname 2         = <PROJECT_ROOT>/app
-        #   dirname 3         = <PROJECT_ROOT> ← raiz do projeto
+        # abspath(__file__) = <PROJECT_ROOT>/app/core/config.py
+        # dirname 1 = <PROJECT_ROOT>/app/core
+        # dirname 2 = <PROJECT_ROOT>/app
+        # dirname 3 = <PROJECT_ROOT> ← raiz do projeto
         self.BASE_DIR = os.path.dirname(
             os.path.dirname(
                 os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +77,10 @@ class TemplatesConfig:
         self.templates = Jinja2Templates(directory=str(self.template_dir))
         print(f'TEMPLATE DIR: {self.template_dir} (exists={os.path.exists(self.template_dir)})')
 
+        # Registra url_for relativo como global do Jinja2
+        # (garante que {{ url_for('nome_rota') }} gere apenas "/rota")
+        self.templates.env.globals["url_for"] = relative_url_for
+
         # Diretório de arquivos estáticos → <PROJECT_ROOT>/app/static
         self.static_dir = os.path.join(self.BASE_DIR, 'app', 'static')
 
@@ -44,6 +91,17 @@ class TemplatesConfig:
             print(f'Diretório static criado: {self.static_dir}')
 
         print(f'STATICO ENCONTRADO: {self.static_dir}')
+
+    # --------------------------------------------------
+    def bind_app(self, app):
+        """
+        Vincula o app FastAPI para que o url_for global possa
+        resolver rotas por nome.
+
+        Chame em main.py após criar o app:
+            templates_config.bind_app(app)
+        """
+        bind_app_to_templates(app)
 
 
 ########################################################################
@@ -70,11 +128,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Rotas públicas que NÃO precisam de autenticação
         self.public_routes = {
-            '/',  # Landpage
-            '/login',  # Página de login HTML
-            '/trial',  # Página de trial (nova rota)
-            '/auth/agendame/trial',  # Página de trial (legado)
-            '/404',  # Página 404
+            '/',                        # Landpage
+            '/login',                   # Página de login HTML
+            '/trial',                   # Página de trial (nova rota)
+            '/auth/agendame/trial',     # Página de trial (legado)
+            '/404',                     # Página 404
             '/health',
             '/ping',
             '/keepalive',
@@ -88,10 +146,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # APIs públicas (não redirecionam, retornam JSON)
         self.public_api_routes = {
-            '/auth/login',  # API de login (POST)
-            '/auth/register',  # API de registro
+            '/auth/login',              # API de login (POST)
+            '/auth/register',           # API de registro
             '/auth/signup/free-trial',  # API de trial
-            '/auth/debug',  # API de debug
+            '/auth/debug',              # API de debug
         }
 
         # Prefixos de rotas públicas
@@ -112,7 +170,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self.allowed_host_suffixes = self._get_allowed_host_suffixes()
 
     # --------------------------------------------------
-
     def _get_allowed_hosts(self) -> List[str]:
         """Obtém lista de hosts permitidos do ambiente"""
         hosts_str = os.getenv('ALLOWED_HOSTS', '')
@@ -132,25 +189,24 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return default_hosts
 
     # --------------------------------------------------
-
     def _get_allowed_host_suffixes(self) -> List[str]:
         """
         Obtém sufixos de hosts permitidos (para ambientes dinâmicos).
         Cobre Codespaces, Gitpod, Render, Railway, Fly.io, etc.
         """
         suffixes = [
-            '.app.github.dev',        # GitHub Codespaces
-            '.githubpreview.dev',     # Codespaces (preview antigo)
-            '.gitpod.io',             # Gitpod
-            '.onrender.com',          # Render
-            '.up.railway.app',        # Railway
-            '.fly.dev',               # Fly.io
-            '.ngrok.io',              # ngrok
-            '.ngrok-free.app',        # ngrok (novo)
-            '.trycloudflare.com',     # Cloudflare Tunnel
-            '.loca.lt',               # localtunnel
-            '.vercel.app',            # Vercel (preview)
-            '.netlify.app',           # Netlify (preview)
+            '.app.github.dev',      # GitHub Codespaces
+            '.githubpreview.dev',   # Codespaces (preview antigo)
+            '.gitpod.io',           # Gitpod
+            '.onrender.com',        # Render
+            '.up.railway.app',      # Railway
+            '.fly.dev',             # Fly.io
+            '.ngrok.io',            # ngrok
+            '.ngrok-free.app',      # ngrok (novo)
+            '.trycloudflare.com',   # Cloudflare Tunnel
+            '.loca.lt',             # localtunnel
+            '.vercel.app',          # Vercel (preview)
+            '.netlify.app',         # Netlify (preview)
         ]
 
         # Permite adicionar sufixos extras via env
@@ -163,7 +219,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return suffixes
 
     # --------------------------------------------------
-
     def _is_host_allowed(self, host: str) -> bool:
         """
         Verifica se o host é permitido.
@@ -187,7 +242,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return False
 
     # --------------------------------------------------
-
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         method = request.method
@@ -236,7 +290,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await self._handle_unauthenticated(request, error_msg)
 
     # --------------------------------------------------
-
     def _is_public_route(self, path: str, method: str = 'GET') -> bool:
         """Verifica se a rota é pública"""
 
@@ -291,7 +344,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return False
 
     # --------------------------------------------------
-
     async def _check_authentication(self, request: Request) -> dict:
         """Verifica se o usuário está autenticado"""
 
@@ -363,7 +415,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return {'authenticated': False, 'error': 'Erro de autenticação'}
 
     # --------------------------------------------------
-
     async def _handle_unauthenticated(
         self, request: Request, error: Optional[str] = None
     ):

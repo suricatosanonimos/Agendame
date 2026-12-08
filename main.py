@@ -101,6 +101,13 @@ class Server:
             redoc_url='/redoc',
         )
 
+        # Vincula o app ao url_for global do Jinja2.
+        # Isso faz com que {{ url_for('nome_rota') }} nos templates
+        # gere apenas caminhos relativos (ex: "/trial"), e não URLs
+        # absolutas (ex: "http://localhost:8000/trial"), evitando
+        # ERR_CONNECTION_REFUSED no Codespaces.
+        templates_config.bind_app(self.app)
+
         # ⚠️ IMPORTANTE (Codespaces / Proxy):
         # Este middleware faz o FastAPI/Starlette respeitar os headers
         # X-Forwarded-Host / X-Forwarded-Proto enviados pelo proxy do Codespaces.
@@ -228,4 +235,4 @@ app = server_instance.app
 
 
 if __name__ == '__main__':
-    server_instance.run()   
+    server_instance.run()

@@ -1,20 +1,32 @@
 # home.py
+
 import os
+
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
+
+# Importa o ambiente Jinja2 compartilhado já configurado em app/core/config.py.
+# Esse objeto já tem o url_for global registrado (gera caminhos relativos,
+# ex: "/trial", evitando ERR_CONNECTION_REFUSED no Codespaces).
+from app.core.config import templates
 
 from app.service.jwt.depends import SystemUser, get_current_user
 
+
 router = APIRouter(prefix='/agendame', tags=['Page home'])
 
-# Configurar templates
+
+# ======================================================
+# BASE PATHS (mantidos para compatibilidade / debug)
+# ======================================================
+# Observação: continuam definidos para não quebrar imports existentes,
+# mas não são mais usados para criar um novo Jinja2Templates.
+
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 template_dir = BASE_DIR / 'app' / 'templates'
-templates = Jinja2Templates(directory=str(template_dir))
 
 
 @router.get('/dashboard', response_class=HTMLResponse)
