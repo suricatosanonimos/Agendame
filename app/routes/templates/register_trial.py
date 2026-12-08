@@ -6,10 +6,16 @@ from fastapi import APIRouter, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.core.config import templates
+
+from fastapi.templating import Jinja2Templates
 from app.schemas.auth.schemas_register import CrateUser
 from app.service.auth.auth_register import SignupFreeTrial, create_account
 
 router = APIRouter(tags=['Templates'], prefix='')
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+template_dir = os.path.join(BASE_DIR, 'templates')
+templates = Jinja2Templates(directory=template_dir)
 
 
 @router.get(

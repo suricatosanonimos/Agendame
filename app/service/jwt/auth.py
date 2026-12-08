@@ -21,7 +21,7 @@ JWT_REFRESH_SECRET_KEY = os.getenv('JWT_REFRESH_SECRET_KEY')
 
 
 PASSWORD_CONTEXT = CryptContext(
-    schemes=[str(os.getenv('schemes_PASSWORD'))],
+    schemes=[str(os.getenv('PASSWORD_SCHEMES'))],
     deprecated=os.getenv('DEPRECATED_PASSWORD'),
 )
 

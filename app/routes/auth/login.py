@@ -1,4 +1,5 @@
 import os
+
 from pathlib import Path
 from typing import Optional
 
@@ -10,16 +11,24 @@ from fastapi.templating import Jinja2Templates
 
 from app.core.config import templates
 from app.schemas.auth.schemas_login import LoginResponse
-from app.service.auth.auth_login import (checking_account,
-                                         checking_account_trial)
+from app.service.auth.auth_login import (
+    checking_account,
+    checking_account_trial,
+)
 from app.service.auth.auth_register import SignupFreeTrial
 from app.service.jwt.depends import SystemUser, get_current_user
 
+
 load_dotenv()
+
 
 router = APIRouter(tags=['Autenticação'])
 router_login = APIRouter(tags=['Autenticação'], prefix='/auth')
 
+
+# ======================================================
+# INFO DO USUÁRIO LOGADO
+# ======================================================
 
 @router_login.get('/me')
 async def get_current_user_info(
@@ -29,6 +38,10 @@ async def get_current_user_info(
     return current_user
 
 
+# ======================================================
+# PÁGINA HTML DE LOGIN
+# ======================================================
+
 @router.get('/login', response_class=HTMLResponse, name='login_page')
 async def get_login_page(
     request: Request,
@@ -37,6 +50,7 @@ async def get_login_page(
     next_url: Optional[str] = None,
 ):
     """Exibe a página HTML de login."""
+
     print(
         f'DEBUG LOGIN PAGE: error={error}, success={success}, next={next_url}'
     )
@@ -51,6 +65,10 @@ async def get_login_page(
         },
     )
 
+
+# ======================================================
+# LOGIN (API JSON) — POST /auth/login
+# ======================================================
 
 @router_login.post(
     '/login',
@@ -101,7 +119,6 @@ async def login_user(form_data: OAuth2PasswordRequestForm = Depends()):
                 detail='Credenciais inválidas. Verifique seu e-mail e senha.',
             )
 
-        # IMPORTANTE: Aqui você deve criar a resposta com cookie
         # Verifica se verify_auth é um dicionário antes de usar .get()
         if not isinstance(verify_auth, dict):
             raise HTTPException(
@@ -126,16 +143,44 @@ async def login_user(form_data: OAuth2PasswordRequestForm = Depends()):
         if verify_auth.get('is_trial', False):
             response_data['days_remaining'] = verify_auth.get('days_remaining', 0)
 
+        # ⚠️ CORREÇÃO: criar o JSONResponse ANTES de setar o cookie
         response = JSONResponse(content=response_data)
 
-        return response
+        # Define o cookie do access_token (para o AuthMiddleware enxergar)
+        access_token = verify_auth.get('access_token')
+        if access_token:
+            is_production = os.getenv('ENVIRONMENT', 'development') == 'production'
+            response.set_cookie(
+                key='access_token',
+                value=access_token,
+                httponly=True,
+                secure=is_production,       # True só em HTTPS
+                samesite='none' if is_production else 'lax',
+                max_age=60 * 60 * 24 * 7,   # 7 dias
+                path='/',
+            )
 
+        # Define cookie do refresh_token (se existir)
+        refresh_token = verify_auth.get('refresh_token')
+        if refresh_token:
+            is_production = os.getenv('ENVIRONMENT', 'development') == 'production'
+            response.set_cookie(
+                key='refresh_token',
+                value=refresh_token,
+                httponly=True,
+                secure=is_production,
+                samesite='none' if is_production else 'lax',
+                max_age=60 * 60 * 24 * 30,  # 30 dias
+                path='/',
+            )
+
+        return response
 
     except HTTPException as e:
         # Redireciona para página de login com erro
         print(f'Erro no login: {e.detail}')
         return RedirectResponse(
-            url=f'/login',
+            url=f'/login?error={e.detail}',
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
@@ -147,8 +192,9 @@ async def login_user(form_data: OAuth2PasswordRequestForm = Depends()):
         )
 
 
-# Adicione esta função no mesmo arquivo onde está login_user
-
+# ======================================================
+# LOGOUT (GET) — redireciona para /login
+# ======================================================
 
 @router_login.get('/logout')
 async def logout_user(request: Request):
@@ -167,18 +213,19 @@ async def logout_user(request: Request):
     response.delete_cookie(
         key='access_token',
         httponly=True,
-        secure=True,  # True em produção
+        secure=True,
         samesite='none',
+        path='/',
     )
 
     # Remove outros cookies relacionados à autenticação se existirem
-    response.delete_cookie('refresh_token')
-    response.delete_cookie('user_id')
+    response.delete_cookie('refresh_token', path='/')
+    response.delete_cookie('user_id', path='/')
 
     # Adiciona headers para evitar cache
-    response.headers[
-        'Cache-Control'
-    ] = 'no-store, no-cache, must-revalidate, max-age=0'
+    response.headers['Cache-Control'] = (
+        'no-store, no-cache, must-revalidate, max-age=0'
+    )
     response.headers['Pragma'] = 'no-cache'
 
     print(
@@ -188,7 +235,10 @@ async def logout_user(request: Request):
     return response
 
 
-# Rota de logout via POST (opcional, para APIs)
+# ======================================================
+# LOGOUT (POST) — para APIs
+# ======================================================
+
 @router_login.post('/logout')
 async def logout_user_api(request: Request):
     """Rota de logout para APIs (POST)."""
@@ -205,7 +255,13 @@ async def logout_user_api(request: Request):
 
     # Remove cookies
     response.delete_cookie(
-        key='access_token', httponly=True, secure=True, samesite='lax'
+        key='access_token',
+        httponly=True,
+        secure=True,
+        samesite='lax',
+        path='/',
     )
+    response.delete_cookie('refresh_token', path='/')
+    response.delete_cookie('user_id', path='/')
 
     return response

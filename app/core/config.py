@@ -1,9 +1,15 @@
 import os
+import re
 from pathlib import Path
+from typing import List, Optional
 from urllib.parse import quote
 
 from fastapi import Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.middleware.base import BaseHTTPMiddleware
 
 
 # ======================================================
@@ -11,38 +17,38 @@ class TemplatesConfig:
     """Configuração dos templates Jinja2 para FastAPI."""
 
     def __init__(self):
-        # BASE_DIR é o diretório do projeto (Agendame/)
+        # Este arquivo está em: <PROJECT_ROOT>/app/core/config.py
+        #   abspath(__file__) = <PROJECT_ROOT>/app/core/config.py
+        #   dirname 1         = <PROJECT_ROOT>/app/core
+        #   dirname 2         = <PROJECT_ROOT>/app
+        #   dirname 3         = <PROJECT_ROOT> ← raiz do projeto
         self.BASE_DIR = os.path.dirname(
-            os.path.dirname(os.path.abspath(__file__))
+            os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__))
+            )
         )
         print(f'BASE_DIR: {self.BASE_DIR}')
-        # Diretório de templates (dentro de app/)
-        self.template_dir = f'{self.BASE_DIR}/templates'
+
+        # Diretório de templates → <PROJECT_ROOT>/app/templates
+        self.template_dir = os.path.join(self.BASE_DIR, 'app', 'templates')
         self.templates = Jinja2Templates(directory=str(self.template_dir))
-        # Diretório de arquivos estáticos (dentro de app/)
-        self.static_dir = f'{self.BASE_DIR}/static'
-        # Verificar se o diretório static existe
+        print(f'TEMPLATE DIR: {self.template_dir} (exists={os.path.exists(self.template_dir)})')
+
+        # Diretório de arquivos estáticos → <PROJECT_ROOT>/app/static
+        self.static_dir = os.path.join(self.BASE_DIR, 'app', 'static')
+
+        # Verificar/criar o diretório static
         if not os.path.exists(self.static_dir):
             print(f'Aviso: Diretório static não encontrado: {self.static_dir}')
-            # Criar o diretório se não existir
-            os.mkdir(path=self.static_dir)
+            os.makedirs(self.static_dir, exist_ok=True)
             print(f'Diretório static criado: {self.static_dir}')
+
+        print(f'STATICO ENCONTRADO: {self.static_dir}')
 
 
 ########################################################################
 templates_config = TemplatesConfig()
 templates = templates_config.templates
-
-
-import os
-from typing import List
-from urllib.parse import quote
-
-from fastapi import Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from starlette.middleware.base import BaseHTTPMiddleware
 
 
 # ======================================================
@@ -66,7 +72,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self.public_routes = {
             '/',  # Landpage
             '/login',  # Página de login HTML
-            '/auth/agendame/trial',  # Página de trial
+            '/trial',  # Página de trial (nova rota)
+            '/auth/agendame/trial',  # Página de trial (legado)
             '/404',  # Página 404
             '/health',
             '/ping',
@@ -97,17 +104,24 @@ class AuthMiddleware(BaseHTTPMiddleware):
             '/health',  # Para monitoramento
         ]
 
-        # Hosts/domínios permitidos (para produção)
+        # Hosts/domínios permitidos
         self.allowed_hosts = self._get_allowed_hosts()
+
+        # Padrões de hosts dinâmicos (Codespaces, Gitpod, etc.)
+        # Match em qualquer host que termine com esses domínios
+        self.allowed_host_suffixes = self._get_allowed_host_suffixes()
+
+    # --------------------------------------------------
 
     def _get_allowed_hosts(self) -> List[str]:
         """Obtém lista de hosts permitidos do ambiente"""
         hosts_str = os.getenv('ALLOWED_HOSTS', '')
         if hosts_str:
-            return [host.strip() for host in hosts_str.split(',')]
+            return [host.strip() for host in hosts_str.split(',') if host.strip()]
 
         # Hosts padrão
-        default_hosts = ['localhost', '127.0.0.1']
+        default_hosts = ['localhost', '127.0.0.1', '0.0.0.0']
+
         if self.is_production:
             # Em produção, adicione seu domínio
             domain = os.getenv('DOMAIN')
@@ -117,19 +131,78 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         return default_hosts
 
+    # --------------------------------------------------
+
+    def _get_allowed_host_suffixes(self) -> List[str]:
+        """
+        Obtém sufixos de hosts permitidos (para ambientes dinâmicos).
+        Cobre Codespaces, Gitpod, Render, Railway, Fly.io, etc.
+        """
+        suffixes = [
+            '.app.github.dev',        # GitHub Codespaces
+            '.githubpreview.dev',     # Codespaces (preview antigo)
+            '.gitpod.io',             # Gitpod
+            '.onrender.com',          # Render
+            '.up.railway.app',        # Railway
+            '.fly.dev',               # Fly.io
+            '.ngrok.io',              # ngrok
+            '.ngrok-free.app',        # ngrok (novo)
+            '.trycloudflare.com',     # Cloudflare Tunnel
+            '.loca.lt',               # localtunnel
+            '.vercel.app',            # Vercel (preview)
+            '.netlify.app',           # Netlify (preview)
+        ]
+
+        # Permite adicionar sufixos extras via env
+        extra = os.getenv('ALLOWED_HOST_SUFFIXES', '')
+        if extra:
+            suffixes.extend(
+                s.strip() for s in extra.split(',') if s.strip()
+            )
+
+        return suffixes
+
+    # --------------------------------------------------
+
+    def _is_host_allowed(self, host: str) -> bool:
+        """
+        Verifica se o host é permitido.
+        Aceita match exato OU sufixo de domínios dinâmicos.
+        """
+        if not host:
+            return False
+
+        # Remove porta se houver
+        host_no_port = host.split(':')[0].lower()
+
+        # Match exato
+        if host_no_port in (h.lower() for h in self.allowed_hosts):
+            return True
+
+        # Match por sufixo (Codespaces, Gitpod, etc.)
+        for suffix in self.allowed_host_suffixes:
+            if host_no_port.endswith(suffix.lower()):
+                return True
+
+        return False
+
+    # --------------------------------------------------
+
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
         method = request.method
 
         # Verificação de host (em produção)
-        if self.is_production and request.headers.get('host'):
-            host = request.headers.get('host').split(':')[0]
-            if host not in self.allowed_hosts:
-                print(f'✗ Host não permitido: {host}')
-                return JSONResponse(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    content={'detail': 'Host não permitido'},
-                )
+        if self.is_production:
+            raw_host: Optional[str] = request.headers.get('host')
+            if raw_host:
+                host = raw_host.split(':')[0]
+                if not self._is_host_allowed(host):
+                    print(f'✗ Host não permitido: {host}')
+                    return JSONResponse(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        content={'detail': 'Host não permitido'},
+                    )
 
         # Log simplificado em produção
         if self.is_production:
@@ -157,10 +230,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         else:
             # Usuário não autenticado
-            error_msg = auth_result.get('error')
+            error_msg: Optional[str] = auth_result.get('error')
             if not self.is_production:
                 print(f'✗ Não autenticado: {error_msg}')
             return await self._handle_unauthenticated(request, error_msg)
+
+    # --------------------------------------------------
 
     def _is_public_route(self, path: str, method: str = 'GET') -> bool:
         """Verifica se a rota é pública"""
@@ -214,6 +289,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 return True
 
         return False
+
+    # --------------------------------------------------
 
     async def _check_authentication(self, request: Request) -> dict:
         """Verifica se o usuário está autenticado"""
@@ -285,8 +362,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 print(f'Erro ao verificar token: {e}')
             return {'authenticated': False, 'error': 'Erro de autenticação'}
 
+    # --------------------------------------------------
+
     async def _handle_unauthenticated(
-        self, request: Request, error: str = None
+        self, request: Request, error: Optional[str] = None
     ):
         """Lida com requisições não autenticadas"""
 

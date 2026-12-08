@@ -1,7 +1,8 @@
 import os
+
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import AsyncGenerator, Optional
 
 import uvicorn
 from dotenv import load_dotenv
@@ -9,29 +10,58 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.core.config import AuthMiddleware
-from app.database.init_database import (close_database, init_database,
-                                        print_database_info)
+from app.core.config import AuthMiddleware, templates, templates_config
+from app.database.init_database import (
+    close_database,
+    init_database,
+    print_database_info,
+)
 from app.routes import router
 from app.routes.router import register_routes
+
 
 # ======================================================
 # BASE PATHS
 # ======================================================
 
-BASE_DIR = Path(__file__).resolve().parent
-static_dir = BASE_DIR / 'app' / 'static'
+# Usa o caminho calculado pelo config.py (garante consistência)
+static_dir = Path(templates_config.static_dir)
+
+
+# ======================================================
+# URL DINÂMICA (Codespaces / Local)
+# ======================================================
+
+def get_public_url(port: int = 8000, path: str = '') -> str:
+    """Constrói a URL pública dinamicamente (Codespaces ou local)."""
+    codespace_name = os.getenv("CODESPACE_NAME")
+    forwarding_domain = os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
+
+    if codespace_name and forwarding_domain:
+        base_url = f"https://{codespace_name}-{port}.{forwarding_domain}"
+    else:
+        base_url = f"http://localhost:{port}"
+
+    return f"{base_url}{path}"
 
 
 # ======================================================
 # LIFESPAN (STARTUP / SHUTDOWN)
 # ======================================================
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Gerencia o ciclo de vida da aplicação (startup/shutdown)"""
 
-    load_dotenv()
+    env_path = Path(__file__).resolve().parent / ".env"  # main.py está na raiz
+
+    if env_path.exists():
+        print(f"ENV LOAD: {env_path}")
+        load_dotenv(env_path)
+    else:
+        print(f"ENV: {env_path} [ERRO: .env não encontrado]")
 
     # Database startup
     ok = await init_database()
@@ -50,14 +80,14 @@ async def lifespan(app: FastAPI):
 # SERVER CLASS
 # ======================================================
 
-
 class Server:
     """
     Responsável por:
     - criar a instância do FastAPI
-    - configurar middlewares
     - configurar arquivos estáticos
+    - configurar middlewares
     - registrar rotas
+    - configurar exception handlers
     - iniciar o servidor
     """
 
@@ -71,6 +101,19 @@ class Server:
             redoc_url='/redoc',
         )
 
+        # ⚠️ IMPORTANTE (Codespaces / Proxy):
+        # Este middleware faz o FastAPI/Starlette respeitar os headers
+        # X-Forwarded-Host / X-Forwarded-Proto enviados pelo proxy do Codespaces.
+        # Sem ele, `request.url_for()` e `request.base_url` retornam
+        # "localhost:8000" em vez da URL pública do Codespaces.
+        # DEVE ser adicionado antes de qualquer outro middleware/rota.
+        self.app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
+
+        # ORDEM IMPORTA:
+        # 1) static files (monta /static)
+        # 2) middlewares (CORS + Auth)
+        # 3) rotas
+        # 4) exception handlers
         self.setup_static_files()
         self.setup_middlewares()
         self.setup_routes()
@@ -94,47 +137,18 @@ class Server:
 
         self.app.mount('/static', static_files, name='static')
 
-        # Middleware para MIME types
-        # No seu main.py, modifique a função add_mime_type_header:
-        @self.app.middleware('http')
-        async def add_mime_type_header(request: Request, call_next):
-            try:
-                response = await call_next(request)
-
-                path = request.url.path
-                if path.endswith('.js'):
-                    response.headers['Content-Type'] = 'text/javascript'
-                elif path.endswith('.css'):
-                    response.headers['Content-Type'] = 'text/css'
-                elif path.endswith('.html'):
-                    response.headers['Content-Type'] = 'text/html'
-
-                return response
-
-            except RuntimeError as e:
-                if 'No response returned' in str(e):
-                    # Isso acontece quando uma rota não retorna nada
-                    print(f'⚠️  Rota {request.url.path} não retornou resposta')
-                    return JSONResponse(
-                        status_code=500,
-                        content={
-                            'detail': 'Erro interno: rota não retornou resposta'
-                        },
-                    )
-                raise
-
     # --------------------------------------------------
 
     def setup_middlewares(self) -> None:
         """Configuração global de middlewares"""
 
-        ORIGINS_DEFAULT = os.getenv('ORIGIN')
+        origins_env = os.getenv('ORIGIN', 'http://localhost:8000')
+        allow_origins = [origin.strip() for origin in origins_env.split(',') if origin.strip()]
+
         # Middleware de CORS
         self.app.add_middleware(
             CORSMiddleware,
-            allow_origins=[
-                str(ORIGINS_DEFAULT),
-            ],  # Em produção, especifique os domínios
+            allow_origins=allow_origins,
             allow_credentials=True,
             allow_methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
             allow_headers=['*'],
@@ -146,9 +160,7 @@ class Server:
     # --------------------------------------------------
 
     def setup_routes(self) -> None:
-        """
-        Registro central de rotas.
-        """
+        """Registro central de rotas."""
         register_routes(self.app)
 
     # --------------------------------------------------
@@ -157,7 +169,6 @@ class Server:
         """Configura handlers de exceção global"""
 
         from fastapi.exceptions import RequestValidationError
-        from fastapi.responses import JSONResponse
 
         @self.app.exception_handler(RequestValidationError)
         async def validation_exception_handler(
@@ -168,8 +179,6 @@ class Server:
                 content={'detail': exc.errors(), 'body': exc.body},
             )
 
-        from app.core.config import templates
-
         @self.app.exception_handler(404)
         async def not_found_exception_handler(
             request: Request, exc: Exception
@@ -178,23 +187,25 @@ class Server:
                 '/api/'
             ) or request.url.path.startswith('/auth/'):
                 print('API 404 Not Found')
-                return templates.TemplateResponse(
-                    '404.html', {'request': request}, status_code=404
-                )
+
+            return templates.TemplateResponse(
+                '404.html', {'request': request}, status_code=404
+            )
 
     # --------------------------------------------------
 
     def run(self, host: str = '0.0.0.0', port: int = 8000) -> None:
         """Inicia o servidor"""
 
-        print(f"\n{'='*50}")
+        public_base = get_public_url(port)
+        public_docs = get_public_url(port, '/docs')
+
+        print(f"\n{'=' * 50}")
         print('🚀 Iniciando Agendame')
         print(f'📁 Diretório estático: {static_dir}')
-        print(
-            f"🌐 URL: http://{host if host != '0.0.0.0' else 'localhost'}:{port}"
-        )
-        print(f'📚 Documentação: http://localhost:{port}/docs')
-        print(f"{'='*50}\n")
+        print(f"🌐 URL: {public_base}")
+        print(f'📚 Documentação: {public_docs}')
+        print(f"{'=' * 50}\n")
 
         uvicorn.run(
             'main:app',
@@ -202,6 +213,9 @@ class Server:
             port=port,
             reload=os.getenv('ENVIRONMENT', 'DEVELOPMENT') == 'DEVELOPMENT',
             workers=1,
+            # ⚠️ Importante para Codespaces/proxy:
+            proxy_headers=True,
+            forwarded_allow_ips='*',
         )
 
 
@@ -212,5 +226,6 @@ class Server:
 server_instance = Server()
 app = server_instance.app
 
+
 if __name__ == '__main__':
-    server_instance.run()
+    server_instance.run()   
