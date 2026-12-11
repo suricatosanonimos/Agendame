@@ -22,7 +22,7 @@ class User(models.Model):
     business_slug = fields.CharField(max_length=100, unique=True, null=True)
     phone = fields.CharField(max_length=20)
     whatsapp = fields.CharField(max_length=20, null=True)
-
+    # Horatios de funcionamento do salão, armazenados como JSON Padrão: Segunda a Sexta: 09:00-18:00, Sábado: 09:00-17:00, Domingo: Fechado
     business_hours = fields.JSONField(
         default={
             'monday': {'open': '09:00', 'close': '18:00'},

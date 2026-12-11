@@ -4,12 +4,11 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.core.config import templates
+
 router = APIRouter(prefix='', tags=['agendame_chat'])
 
-# Configurar templates
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-template_dir = os.path.join(BASE_DIR, 'templates')
-templates = Jinja2Templates(directory=template_dir)
+
 
 
 @router.get('/agendame/{company_slug}', response_class=HTMLResponse)

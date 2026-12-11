@@ -2331,3 +2331,134 @@ input:focus + .switch-slider {
     padding: 0.75rem 1.5rem;
     font-weight: 500;
 }
+
+/* Suporte ao modal dinâmico criado por JS (mesmo estilo do .modal) */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(15, 23, 42, 0.7);
+  backdrop-filter: blur(8px);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+  animation: modalBackdropIn 0.3s ease;
+}
+
+.modal-dynamic {
+  background: var(--surface);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-2xl);
+  border: 1px solid var(--border);
+  width: 100%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+  animation: modalSlideUp 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.modal-dynamic::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 4px;
+  background: var(--gradient-primary);
+}
+
+.modal-dynamic .modal-header {
+  padding: var(--space-xl) var(--space-xl) var(--space-lg);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+}
+
+.modal-dynamic .modal-header h3 {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.modal-dynamic .modal-close {
+  background: var(--surface-alt);
+  border: 2px solid var(--border);
+  font-size: 20px;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  border-radius: var(--radius-md);
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-fast);
+}
+
+.modal-dynamic .modal-close:hover {
+  color: var(--danger-color);
+  border-color: var(--danger-light);
+  background: var(--danger-surface);
+  transform: rotate(90deg);
+}
+
+.modal-dynamic .modal-body {
+  padding: var(--space-xl);
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+/* Formulários dentro do modal dinâmico herdam o estilo dos campos */
+.modal-dynamic .form-group { margin-bottom: var(--space-lg); }
+.modal-dynamic .form-group label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: var(--space-sm);
+}
+.modal-dynamic input:not([type="checkbox"]):not([type="radio"]),
+.modal-dynamic select,
+.modal-dynamic textarea {
+  width: 100%;
+  padding: var(--space-md) var(--space-lg);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 15px;
+  font-family: 'Inter', sans-serif;
+  background: var(--surface);
+  color: var(--text-primary);
+  transition: all var(--transition-fast);
+  outline: none;
+}
+.modal-dynamic input:focus,
+.modal-dynamic select:focus,
+.modal-dynamic textarea:focus {
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 3px var(--primary-surface);
+}
+
+.modal-dynamic .form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+
+.modal-dynamic .form-actions {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+  margin-top: var(--space-xl);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 768px) {
+  .modal-dynamic .form-row { grid-template-columns: 1fr; }
+  .modal-dynamic .form-actions { flex-direction: column; }
+  .modal-dynamic .form-actions .btn { width: 100%; }
+}

@@ -1,9 +1,6 @@
-import json
-import urllib.parse
-from dataclasses import field
-from datetime import date, datetime
-from datetime import time as dt_time
-from datetime import timedelta
+import logging
+from copy import deepcopy
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Union
 
@@ -15,7 +12,54 @@ from app.controllers.company.company_data import MyCompany
 from app.models.trial import TrialAccount
 from app.models.user import (Appointment, BusinessSettings, Client, Service,
                              User)
-from app.schemas.agendame.upgrade_service import UpdateServices
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constantes
+# ---------------------------------------------------------------------------
+
+# Dias da semana na mesma ordem de `date.weekday()` (0 = segunda-feira) e com
+# as mesmas chaves usadas no JSON `business_hours` de User e TrialAccount.
+WEEKDAYS = (
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+    'sunday',
+)
+
+# Horário padrão (igual ao default dos models). Usado como fallback.
+DEFAULT_BUSINESS_HOURS: Dict[str, Dict[str, Optional[str]]] = {
+    'monday': {'open': '09:00', 'close': '18:00'},
+    'tuesday': {'open': '09:00', 'close': '18:00'},
+    'wednesday': {'open': '09:00', 'close': '18:00'},
+    'thursday': {'open': '09:00', 'close': '18:00'},
+    'friday': {'open': '09:00', 'close': '18:00'},
+    'saturday': {'open': '09:00', 'close': '17:00'},
+    'sunday': {'open': None, 'close': None},
+}
+
+# Configurações padrão usadas quando a empresa não tem BusinessSettings.
+DEFAULT_BUSINESS_SETTINGS = {
+    'time_slot_duration': 60,
+    'max_daily_appointments': 20,
+    'min_booking_hours': 1,
+    'max_booking_days': 30,
+}
+
+# Status que ocupam um horário na agenda.
+ACTIVE_STATUSES = ['scheduled', 'confirmed']
+
+
+def _bad_request(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+def _not_found(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
 
 
 class Appointments:
@@ -37,130 +81,236 @@ class Appointments:
         )
         self._company_type = None  # 'user' ou 'trial'
 
+    # -----------------------------------------------------------------------
+    # Helpers de "dono" (User x TrialAccount)
+    #
+    # User e TrialAccount têm tabelas (e IDs) separadas. Por isso toda consulta
+    # deve filtrar pelo tipo correto (user_id OU trial_account_id), senão o ID 5
+    # de um trial pode "enxergar" dados do User de ID 5.
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _owner_q(company_id: int, is_trial: Optional[bool] = None) -> Q:
+        """
+        Filtro de dono para consultas.
+
+        - is_trial=True  -> trial_account_id = company_id
+        - is_trial=False -> user_id = company_id
+        - is_trial=None  -> comportamento legado (user_id OU trial_account_id),
+          mantido apenas para chamadas antigas que não informam o tipo.
+        """
+        if is_trial is None:
+            return Q(user_id=company_id) | Q(trial_account_id=company_id)
+        if is_trial:
+            return Q(trial_account_id=company_id)
+        return Q(user_id=company_id)
+
+    @staticmethod
+    def _owner_data(company_id: int, is_trial: bool) -> Dict[str, Optional[int]]:
+        """Campos de dono para criação de registros (um sempre fica None)."""
+        return {
+            'user_id': None if is_trial else company_id,
+            'trial_account_id': company_id if is_trial else None,
+        }
+
+    @staticmethod
+    async def _get_owner_record(
+        company_id: int, is_trial: bool
+    ) -> Optional[Union[User, TrialAccount]]:
+        """Retorna o registro do dono (TrialAccount ou User), se existir."""
+        model = TrialAccount if is_trial else User
+        return await model.get_or_none(id=company_id)
+
+    # -----------------------------------------------------------------------
+    # Resolução da empresa
+    # -----------------------------------------------------------------------
+
     async def _get_company_by_identifier(
         self, identifier: str, search_type: str = 'auto'
     ) -> tuple[MyCompany, bool]:
         """
-        Busca empresa por identificador e retorna (company, is_trial)
+        Busca a empresa por slug, username ou nome e retorna (company, is_trial).
+
+        A busca começa em User e só depois em TrialAccount. Em cada tabela,
+        os campos são testados na ordem: business_slug, username, business_name
+        (ou apenas o campo pedido em `search_type`).
         """
-        user = None
-        is_trial = False
+        search_fields = {
+            'slug': ['business_slug'],
+            'username': ['username'],
+            'name': ['business_name'],
+        }.get(search_type, ['business_slug', 'username', 'business_name'])
 
-        # Define os campos a buscar baseado no search_type
-        if search_type == 'slug':
-            fields = ['business_slug']
-        elif search_type == 'username':
-            fields = ['username']
-        elif search_type == 'name':
-            fields = ['business_name']
-        else:  # 'auto'
-            fields = ['business_slug', 'username', 'business_name']
+        for model, is_trial in ((User, False), (TrialAccount, True)):
+            for field_name in search_fields:
+                owner = await model.filter(**{field_name: identifier}).first()
+                if owner:
+                    company = await MyCompany.create(company_id=owner.id)
+                    self._company_type = 'trial' if is_trial else 'user'
+                    return company, is_trial
 
-        # Busca na tabela User
-        for field_name in fields:
-            user = await User.filter(**{field_name: identifier}).first()
-            if user:
-                is_trial = False
-                break
-
-        # Se não encontrou em User, busca na TrialAccount
-        if not user:
-            for field_name in fields:
-                user = await TrialAccount.filter(
-                    **{field_name: identifier}
-                ).first()
-                if user:
-                    is_trial = True
-                    break
-
-        if user:
-            company = await MyCompany.create(company_id=user.id)
-            self._company_type = 'trial' if is_trial else 'user'
-            return company, is_trial
-
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f'Empresa não encontrada: {identifier}',
-        )
+        raise _not_found(f'Empresa não encontrada: {identifier}')
 
     async def _get_company(self) -> tuple[MyCompany, bool]:
-        """Carrega a empresa alvo e determina se é trial."""
-        try:
-            if self.target_company_id:
-                # Determinar se é User ou TrialAccount
-                user = await User.filter(id=self.target_company_id).first()
-                if user:
-                    self._company_type = 'user'
-                    return (
-                        await MyCompany.create(
-                            company_id=self.target_company_id
-                        ),
-                        False,
-                    )
+        """
+        Carrega a empresa alvo (`target_company_id`) e informa se é trial.
 
-                trial = await TrialAccount.filter(
-                    id=self.target_company_id
-                ).first()
-                if trial:
-                    self._company_type = 'trial'
-                    return (
-                        await MyCompany.create(
-                            company_id=self.target_company_id
-                        ),
-                        True,
-                    )
+        Procura primeiro em User e depois em TrialAccount.
+        """
+        if self.target_company_id:
+            if await User.filter(id=self.target_company_id).exists():
+                self._company_type = 'user'
+                is_trial = False
+            elif await TrialAccount.filter(id=self.target_company_id).exists():
+                self._company_type = 'trial'
+                is_trial = True
+            else:
+                raise _not_found('Empresa não encontrada')
 
-            raise ValueError('Identificador de empresa não fornecido')
-        except ValueError:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Empresa não encontrada',
-            )
+            company = await MyCompany.create(company_id=self.target_company_id)
+            return company, is_trial
+
+        # Nenhum identificador informado
+        raise _not_found('Empresa não encontrada')
+
+    # -----------------------------------------------------------------------
+    # Horários de funcionamento e configurações
+    # -----------------------------------------------------------------------
 
     async def _get_business_hours(
         self, company_id: int, is_trial: bool
     ) -> Dict:
-        """Obtém horários de funcionamento da empresa."""
-        if is_trial:
-            trial = await TrialAccount.get_or_none(id=company_id)
-            if trial:
-                return trial.business_hours
-        else:
-            user = await User.get_or_none(id=company_id)
-            if user:
-                return user.business_hours
+        """Obtém os horários de funcionamento (ou o padrão, se não houver)."""
+        owner = await self._get_owner_record(company_id, is_trial)
+        if owner and owner.business_hours:
+            return owner.business_hours
+        return deepcopy(DEFAULT_BUSINESS_HOURS)
 
-        # Retorna padrão se não encontrar
-        return {
-            'monday': {'open': '09:00', 'close': '18:00'},
-            'tuesday': {'open': '09:00', 'close': '18:00'},
-            'wednesday': {'open': '09:00', 'close': '18:00'},
-            'thursday': {'open': '09:00', 'close': '18:00'},
-            'friday': {'open': '09:00', 'close': '18:00'},
-            'saturday': {'open': '09:00', 'close': '17:00'},
-            'sunday': {'open': None, 'close': None},
-        }
+    async def _get_business_settings(
+        self, company_id: int, is_trial: Optional[bool] = None
+    ) -> Dict:
+        """
+        Obtém as configurações de agenda da empresa.
 
-    async def _get_business_settings(self, company_id: int) -> Dict:
-        """Obtém configurações da empresa."""
+        Valores vazios/zerados caem no padrão de DEFAULT_BUSINESS_SETTINGS.
+        """
         settings = await BusinessSettings.filter(
-            Q(user_id=company_id) | Q(trial_account_id=company_id)
+            self._owner_q(company_id, is_trial)
         ).first()
 
-        if settings:
-            return {
-                'time_slot_duration': settings.time_slot_duration or 60,
-                'max_daily_appointments': settings.max_daily_appointments
-                or 20,
-                'min_booking_hours': settings.min_booking_hours or 1,
-                'max_booking_days': settings.max_booking_days or 30,
-            }
+        if not settings:
+            return dict(DEFAULT_BUSINESS_SETTINGS)
+
         return {
-            'time_slot_duration': 60,
-            'max_daily_appointments': 20,
-            'min_booking_hours': 1,
-            'max_booking_days': 30,
+            key: getattr(settings, key) or default
+            for key, default in DEFAULT_BUSINESS_SETTINGS.items()
         }
+
+    @staticmethod
+    def _validate_business_hours(
+        business_hours: Dict[str, Any],
+    ) -> Dict[str, Dict[str, Optional[str]]]:
+        """
+        Valida e normaliza os horários enviados pelo dono do negócio.
+
+        Regras:
+        - as chaves devem ser dias válidos (monday ... sunday);
+        - dia fechado: {'open': None, 'close': None};
+        - dia aberto: 'open' e 'close' em HH:MM, com abertura < fechamento.
+
+        Horários como '9:00' são normalizados para '09:00'.
+        """
+        if not isinstance(business_hours, dict) or not business_hours:
+            raise _bad_request('Informe ao menos um dia da semana')
+
+        validated: Dict[str, Dict[str, Optional[str]]] = {}
+
+        for day, hours in business_hours.items():
+            if day not in WEEKDAYS:
+                raise _bad_request(f'Dia da semana inválido: {day}')
+            if not isinstance(hours, dict):
+                raise _bad_request(
+                    f"Formato inválido para '{day}'. Use "
+                    "{'open': 'HH:MM', 'close': 'HH:MM'}"
+                )
+
+            open_time = hours.get('open')
+            close_time = hours.get('close')
+
+            # Dia fechado
+            if not open_time and not close_time:
+                validated[day] = {'open': None, 'close': None}
+                continue
+
+            if not open_time or not close_time:
+                raise _bad_request(
+                    f"Em '{day}', informe abertura e fechamento "
+                    '(ou deixe os dois vazios para fechar o dia)'
+                )
+
+            try:
+                open_dt = datetime.strptime(open_time, '%H:%M')
+                close_dt = datetime.strptime(close_time, '%H:%M')
+            except (ValueError, TypeError):
+                raise _bad_request(
+                    f"Horário inválido em '{day}'. Use o formato HH:MM"
+                )
+
+            if open_dt >= close_dt:
+                raise _bad_request(
+                    f"Em '{day}', a abertura deve ser antes do fechamento"
+                )
+
+            validated[day] = {
+                'open': open_dt.strftime('%H:%M'),
+                'close': close_dt.strftime('%H:%M'),
+            }
+
+        return validated
+
+    async def update_business_hours(
+        self, business_hours: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """
+        Atualiza os horários de funcionamento do negócio do dono logado.
+
+        A atualização é parcial: só os dias enviados são alterados, os demais
+        mantêm o horário atual. A empresa é a do `target_company_id`, que deve
+        vir do usuário autenticado (nunca de um parâmetro da requisição).
+
+        Exemplo de entrada:
+            {
+                'monday': {'open': '08:00', 'close': '19:00'},
+                'sunday': {'open': None, 'close': None},  # fechado
+            }
+
+        Agendamentos já criados não são alterados por esta mudança.
+        """
+        company, is_trial = await self._get_company()
+        company_id = company.company_id()
+
+        owner = await self._get_owner_record(company_id, is_trial)
+        if not owner:
+            raise _not_found('Empresa não encontrada')
+
+        new_hours = self._validate_business_hours(business_hours)
+
+        owner.business_hours = {
+            **deepcopy(DEFAULT_BUSINESS_HOURS),
+            **(owner.business_hours or {}),
+            **new_hours,
+        }
+        await owner.save(update_fields=['business_hours', 'updated_at'])
+
+        return {
+            'success': True,
+            'message': 'Horários de funcionamento atualizados com sucesso',
+            'business_hours': owner.business_hours,
+        }
+
+    # -----------------------------------------------------------------------
+    # Disponibilidade de horários
+    # -----------------------------------------------------------------------
 
     def _generate_time_slots(
         self,
@@ -170,39 +320,38 @@ class Appointments:
         target_date: Optional[date] = None,
         min_booking_hours: int = 1,
     ) -> List[str]:
-        """Gera todos os slots de tempo possíveis, filtrando horários passados."""
-        if not open_time or not close_time:
+        """
+        Gera os slots de horário entre abertura e fechamento.
+
+        Se a data for hoje, descarta slots anteriores a "agora + antecedência
+        mínima" (`min_booking_hours`).
+        """
+        if not open_time or not close_time or slot_duration <= 0:
             return []
 
-        slots = []
         try:
             current_slot = datetime.strptime(open_time, '%H:%M')
             end = datetime.strptime(close_time, '%H:%M')
-
-            min_time = None
-            if target_date and target_date == date.today():
-                now = datetime.now()
-                min_datetime = now + timedelta(hours=min_booking_hours)
-                min_time = min_datetime.time()
-                min_datetime_obj = datetime.combine(date.today(), min_time)
-                end_datetime_obj = datetime.combine(date.today(), end.time())
-                if min_datetime_obj >= end_datetime_obj:
-                    return []
-
-            while current_slot + timedelta(minutes=slot_duration) <= end:
-                slot_time_str = current_slot.strftime('%H:%M')
-                slot_time_obj = current_slot.time()
-
-                if target_date == date.today() and min_time:
-                    if slot_time_obj >= min_time:
-                        slots.append(slot_time_str)
-                else:
-                    slots.append(slot_time_str)
-
-                current_slot += timedelta(minutes=slot_duration)
-
         except ValueError:
             return []
+
+        step = timedelta(minutes=slot_duration)
+
+        # Comparação com datetime completo evita erro quando "agora + horas"
+        # passa da meia-noite.
+        min_datetime = None
+        if target_date == date.today():
+            min_datetime = datetime.now() + timedelta(hours=min_booking_hours)
+
+        slots = []
+        while current_slot + step <= end:
+            if (
+                min_datetime is None
+                or datetime.combine(target_date, current_slot.time())
+                >= min_datetime
+            ):
+                slots.append(current_slot.strftime('%H:%M'))
+            current_slot += step
 
         return slots
 
@@ -213,16 +362,35 @@ class Appointments:
         service_duration: int,
         max_daily: int,
     ) -> List[str]:
-        """Filtra slots disponíveis considerando duração do serviço."""
+        """
+        Remove dos slots os horários já ocupados.
+
+        Retorna lista vazia se o limite diário de agendamentos foi atingido.
+        (`service_duration` é mantido na assinatura por compatibilidade, mas
+        ainda não é usado no cálculo.)
+        """
         if len(booked_slots) >= max_daily:
             return []
 
-        available = []
-        for slot in all_slots:
-            if slot not in booked_slots:
-                available.append(slot)
+        booked = set(booked_slots)
+        return [slot for slot in all_slots if slot not in booked]
 
-        return available
+    async def _get_booked_times(
+        self,
+        company_id: int,
+        target_date: date,
+        service_id: int,
+        is_trial: Optional[bool] = None,
+    ) -> List[str]:
+        """Obtém os horários já ocupados para o serviço na data informada."""
+        appointments = await Appointment.filter(
+            self._owner_q(company_id, is_trial),
+            appointment_date=target_date,
+            service_id=service_id,
+            status__in=ACTIVE_STATUSES,
+        ).values('appointment_time')
+
+        return [appt['appointment_time'] for appt in appointments]
 
     async def get_available_times(
         self,
@@ -232,7 +400,7 @@ class Appointments:
         search_type: str = 'auto',
     ) -> Dict[str, Any]:
         """
-        Retorna horários disponíveis para um serviço em uma data específica.
+        Retorna os horários disponíveis de um serviço em uma data específica.
         """
         if identifier:
             company, is_trial = await self._get_company_by_identifier(
@@ -243,60 +411,54 @@ class Appointments:
 
         company_id = company.company_id()
 
-        # Busca serviço considerando tanto user_id quanto trial_account_id
         service = await Service.filter(
-            Q(user_id=company_id) | Q(trial_account_id=company_id),
+            self._owner_q(company_id, is_trial),
             id=service_id,
             is_active=True,
         ).first()
 
         if not service:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Serviço não encontrado',
-            )
+            raise _not_found('Serviço não encontrado')
 
-        settings = await self._get_business_settings(company_id)
-        business_hours = await self._get_business_hours(company_id, is_trial)
-
-        # Converter nome do dia para inglês (correspondência com o JSON)
-        weekday_map = {
-            0: 'monday',
-            1: 'tuesday',
-            2: 'wednesday',
-            3: 'thursday',
-            4: 'friday',
-            5: 'saturday',
-            6: 'sunday',
-        }
-        day_name = weekday_map[target_date.weekday()]
-
-        if (
-            day_name not in business_hours
-            or not business_hours[day_name]['open']
-            or business_hours[day_name]['open'] is None
-        ):
-            return {
+        # NÃO PERMITIR AGENDAMENTO EM DATAS PASSADAS, MESMO QUE O HORÁRIO ESTEJA ABERTO.
+        if target_date < date.today():
+             return {
                 'date': target_date.isoformat(),
                 'service': service.name,
                 'available_times': [],
-                'message': 'Empresa não funciona neste dia',
+                'message': 'Não é possível agendar em datas passadas',
             }
 
-        # Obter min_booking_hours das configurações
+        
+
+        settings = await self._get_business_settings(company_id, is_trial)
+        business_hours = await self._get_business_hours(company_id, is_trial)
+
+        # Nome do dia em inglês, igual às chaves do JSON de horários
+        day_name = WEEKDAYS[target_date.weekday()]
+        day_hours = business_hours.get(day_name) or {}
+
+        if not day_hours.get('open'):
+        
+            return {
+                    'date': target_date.isoformat(),
+                    'service': service.name,
+                    'available_times': [],
+                    'message': 'Empresa não funciona neste dia',
+                }
+
         min_booking_hours = settings.get('min_booking_hours', 1)
 
-        # Gerar slots de tempo
         all_time_slots = self._generate_time_slots(
-            business_hours[day_name]['open'],
-            business_hours[day_name]['close'],
+            day_hours['open'],
+            day_hours.get('close'),
             settings['time_slot_duration'],
             target_date,
             min_booking_hours,
         )
 
         booked_times = await self._get_booked_times(
-            company_id, target_date, service_id
+            company_id, target_date, service_id, is_trial
         )
 
         available_times = self._filter_available_slots(
@@ -315,24 +477,15 @@ class Appointments:
                 'price': str(service.price),
             },
             'available_times': available_times,
-            'business_hours': business_hours[day_name],
+            'business_hours': day_hours,
             'total_available': len(available_times),
             'is_today': target_date == date.today(),
             'min_booking_hours': min_booking_hours,
         }
 
-    async def _get_booked_times(
-        self, company_id: int, target_date: date, service_id: int
-    ) -> List[str]:
-        """Obtém horários já agendados."""
-        appointments = await Appointment.filter(
-            Q(user_id=company_id) | Q(trial_account_id=company_id),
-            appointment_date=target_date,
-            service_id=service_id,
-            status__in=['scheduled', 'confirmed'],
-        ).values('appointment_time')
-
-        return [appt['appointment_time'] for appt in appointments]
+    # -----------------------------------------------------------------------
+    # Criação de agendamentos e clientes
+    # -----------------------------------------------------------------------
 
     async def create_appointment(
         self,
@@ -346,16 +499,17 @@ class Appointments:
         notes: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Cria um novo agendamento.
+        Cria um novo agendamento (e o cliente, se ainda não existir).
         """
-        print(f'DEBUG create_appointment: Iniciando criação')
-        print(f'  service_id: {service_id}')
-        print(f'  date: {appointment_date}')
-        print(f'  time: {appointment_time}')
-        print(f'  client: {client_name}')
-        print(f'  phone: {client_phone}')
-        print(f'  identifier: {identifier}')
-        print(f'  search_type: {search_type}')
+        logger.debug(
+            'create_appointment: service_id=%s date=%s time=%s identifier=%s '
+            'search_type=%s',
+            service_id,
+            appointment_date,
+            appointment_time,
+            identifier,
+            search_type,
+        )
 
         if identifier:
             company, is_trial = await self._get_company_by_identifier(
@@ -365,35 +519,24 @@ class Appointments:
             company, is_trial = await self._get_company()
 
         company_id = company.company_id()
-        print(f'DEBUG: Empresa ID: {company_id}, Is Trial: {is_trial}')
+        logger.debug('Empresa ID: %s, is_trial: %s', company_id, is_trial)
 
-        # Busca serviço considerando ambos os tipos
         service = await Service.filter(
-            Q(user_id=company_id) | Q(trial_account_id=company_id),
+            self._owner_q(company_id, is_trial),
             id=service_id,
             is_active=True,
         ).first()
 
         if not service:
-            print(f'DEBUG: Serviço não encontrado - ID: {service_id}')
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Serviço não encontrado ou indisponível',
-            )
+            logger.debug('Serviço não encontrado - ID: %s', service_id)
+            raise _not_found('Serviço não encontrado ou indisponível')
 
-        print(f'DEBUG: Serviço encontrado - {service.name}')
-
-        # Buscar ou criar cliente
         client = await self._get_or_create_client(
             company_id, is_trial, client_name, client_phone
         )
 
-        print(
-            f"DEBUG: Cliente processado - ID: {client.id if client else 'Novo'}"
-        )
-
-        # Preparar dados do agendamento baseado no tipo
         appointment_data = {
+            **self._owner_data(company_id, is_trial),
             'service_id': service_id,
             'appointment_date': appointment_date,
             'appointment_time': appointment_time,
@@ -406,39 +549,24 @@ class Appointments:
             'client_id': client.id if client else None,
         }
 
-        # Adicionar relação correta
-        if is_trial:
-            appointment_data['trial_account_id'] = company_id
-            appointment_data['user_id'] = None
-            print(f'DEBUG: Usando trial_account_id: {company_id}')
-        else:
-            appointment_data['user_id'] = company_id
-            appointment_data['trial_account_id'] = None
-            print(f'DEBUG: Usando user_id: {company_id}')
-
         try:
             appointment = await Appointment.create(**appointment_data)
-            print(f'DEBUG: Agendamento criado - ID: {appointment.id}')
+            logger.debug('Agendamento criado - ID: %s', appointment.id)
         except Exception as e:
-            print(f'DEBUG: Erro ao criar agendamento: {str(e)}')
-            import traceback
-
-            traceback.print_exc()
+            logger.exception('Erro ao criar agendamento')
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f'Erro ao criar agendamento: {str(e)}',
             )
 
+        if appointment_date < date.today():
+            raise _bad_request('Não é permitido criar agendamento em data passada')
+
         if client:
             client.total_appointments += 1
             await client.save()
 
-        # Buscar informações da empresa
-        company_info = None
-        if is_trial:
-            company_info = await TrialAccount.get_or_none(id=company_id)
-        else:
-            company_info = await User.get_or_none(id=company_id)
+        company_info = await self._get_owner_record(company_id, is_trial)
 
         return {
             'success': True,
@@ -469,55 +597,39 @@ class Appointments:
     async def _get_or_create_client(
         self, company_id: int, is_trial: bool, name: str, phone: str
     ) -> Optional[Client]:
-        """Busca ou cria um cliente."""
-        print(f'DEBUG _get_or_create_client: Buscando cliente')
-        print(f'  company_id: {company_id}, is_trial: {is_trial}')
-        print(f'  name: {name}, phone: {phone}')
+        """
+        Busca o cliente pelo telefone na empresa ou cria um novo.
 
-        # Buscar cliente considerando ambos os tipos
-        query = Q(phone=phone)
-        if is_trial:
-            query &= Q(trial_account_id=company_id)
-        else:
-            query &= Q(user_id=company_id)
-
-        client = await Client.filter(query).first()
+        Se o cliente já existe e o nome mudou, o nome é atualizado.
+        Retorna None se a criação falhar (o agendamento segue sem cliente).
+        """
+        client = await Client.filter(
+            self._owner_q(company_id, is_trial), phone=phone
+        ).first()
 
         if client:
-            print(f'DEBUG: Cliente existente encontrado - ID: {client.id}')
             if client.full_name != name:
                 client.full_name = name
                 await client.save()
             return client
 
-        print(f'DEBUG: Criando novo cliente')
-        # Preparar dados do cliente baseado no tipo
-        client_data = {
-            'full_name': name.strip(),
-            'phone': phone.strip(),
-            'total_appointments': 0,
-            'is_active': True,
-        }
-
-        if is_trial:
-            client_data['trial_account_id'] = company_id
-            client_data['user_id'] = None
-            print(f'DEBUG: Cliente para TrialAccount')
-        else:
-            client_data['user_id'] = company_id
-            client_data['trial_account_id'] = None
-            print(f'DEBUG: Cliente para User')
-
         try:
-            client = await Client.create(**client_data)
-            print(f'DEBUG: Cliente criado - ID: {client.id}')
+            client = await Client.create(
+                full_name=name.strip(),
+                phone=phone.strip(),
+                total_appointments=0,
+                is_active=True,
+                **self._owner_data(company_id, is_trial),
+            )
+            logger.debug('Cliente criado - ID: %s', client.id)
             return client
-        except Exception as e:
-            print(f'DEBUG: Erro ao criar cliente: {str(e)}')
-            import traceback
-
-            traceback.print_exc()
+        except Exception:
+            logger.exception('Erro ao criar cliente')
             return None
+
+    # -----------------------------------------------------------------------
+    # Consulta e atualização de agendamentos
+    # -----------------------------------------------------------------------
 
     async def get_company_appointments(
         self,
@@ -526,23 +638,18 @@ class Appointments:
         status: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
-        Lista agendamentos da empresa (uso interno).
+        Lista os agendamentos da empresa (uso interno), com filtros opcionais
+        de período e status, ordenados por data e hora.
         """
         company, is_trial = await self._get_company()
         company_id = company.company_id()
 
-        # Filtra por user_id OU trial_account_id baseado no tipo
-        if is_trial:
-            query = Appointment.filter(trial_account_id=company_id)
-        else:
-            query = Appointment.filter(user_id=company_id)
+        query = Appointment.filter(self._owner_q(company_id, is_trial))
 
         if start_date:
             query = query.filter(appointment_date__gte=start_date)
-
         if end_date:
             query = query.filter(appointment_date__lte=end_date)
-
         if status:
             query = query.filter(status=status)
 
@@ -552,192 +659,165 @@ class Appointments:
             .all()
         )
 
-        result = []
-        for apt in appointments:
-            result.append(
-                {
-                    'id': apt.id,
-                    'date': apt.appointment_date.isoformat(),
-                    'time': apt.appointment_time,
-                    'client': {
-                        'name': apt.client_name,
-                        'phone': apt.client_phone,
-                        'client_id': apt.client_id,
-                    },
-                    'service': {
-                        'id': apt.service_id,
-                        'name': apt.service.name
-                        if apt.service
-                        else 'Serviço não encontrado',
-                        'price': str(apt.price),
-                    },
-                    'status': apt.status,
-                    'notes': apt.notes,
-                    'created_at': apt.created_at.isoformat()
-                    if apt.created_at
-                    else None,
-                }
+        return [
+            {
+                'id': apt.id,
+                'date': apt.appointment_date.isoformat(),
+                'time': apt.appointment_time,
+                'client': {
+                    'name': apt.client_name,
+                    'phone': apt.client_phone,
+                    'client_id': apt.client_id,
+                },
+                'service': {
+                    'id': apt.service_id,
+                    'name': apt.service.name
+                    if apt.service
+                    else 'Serviço não encontrado',
+                    'price': str(apt.price),
+                },
+                'status': apt.status,
+                'notes': apt.notes,
+                'created_at': apt.created_at.isoformat()
+                if apt.created_at
+                else None,
+            }
+            for apt in appointments
+        ]
+
+    async def _relink_client_by_phone(
+        self,
+        company_id: int,
+        is_trial: bool,
+        appointment_id: int,
+        client_id: int,
+        schema,
+        fallback_name: str,
+    ) -> None:
+        """
+        Reassocia o agendamento ao cliente do novo telefone.
+
+        Se o telefone mudou, usa o cliente já existente com esse telefone
+        (atualizando o nome, se informado) ou cria um novo cliente.
+        """
+        client = await Client.filter(id=client_id).first()
+        if not client or client.phone == schema.client_phone:
+            return
+
+        new_client = await Client.filter(
+            self._owner_q(company_id, is_trial), phone=schema.client_phone
+        ).first()
+
+        if new_client:
+            if schema.client_name:
+                new_client.full_name = schema.client_name
+                await new_client.save()
+        else:
+            new_client = await Client.create(
+                full_name=schema.client_name or fallback_name,
+                phone=schema.client_phone,
+                total_appointments=1,
+                is_active=True,
+                **self._owner_data(company_id, is_trial),
             )
 
-        return result
+        await Appointment.filter(id=appointment_id).update(
+            client_id=new_client.id
+        )
 
     async def update_one_appointments(self, target_appointment: int, schema):
-        """Atualizar informações de um agendamento já cadastrado."""
+        """Atualiza as informações de um agendamento já cadastrado."""
         company, is_trial = await self._get_company()
         company_id = company.company_id()
+        owner_q = self._owner_q(company_id, is_trial)
 
-        # Buscar o agendamento considerando ambos os tipos
-        if is_trial:
-            search_appointment = await Appointment.filter(
-                trial_account_id=company_id,
-                id=target_appointment,
-            ).first()
-        else:
-            search_appointment = await Appointment.filter(
-                user_id=company_id,
-                id=target_appointment,
-            ).first()
+        search_appointment = await Appointment.filter(
+            owner_q, id=target_appointment
+        ).first()
 
         if not search_appointment:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail='Agendamento não encontrado',
-            )
+            raise _not_found('Agendamento não encontrado')
 
         try:
+            # Campos simples: só entram na atualização se foram enviados
             update_data = {}
+            for field_name in (
+                'client_name',
+                'client_phone',
+                'appointment_date',
+                'appointment_time',
+                'status',
+                'notes',
+            ):
+                value = getattr(schema, field_name)
+                if value is not None:
+                    update_data[field_name] = value
 
-            # Verificar e preparar dados para atualização
-            if schema.client_name is not None:
-                update_data['client_name'] = schema.client_name
-
-            if schema.client_phone is not None:
-                update_data['client_phone'] = schema.client_phone
-
+            # Troca de serviço: valida o serviço e atualiza o preço
             if schema.service_id is not None:
-                # Verificar se o serviço pertence à empresa
                 service = await Service.filter(
-                    Q(user_id=company_id) | Q(trial_account_id=company_id),
-                    id=schema.service_id,
-                    is_active=True,
+                    owner_q, id=schema.service_id, is_active=True
                 ).first()
                 if not service:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail='Serviço não encontrado ou indisponível',
-                    )
+                    raise _bad_request('Serviço não encontrado ou indisponível')
                 update_data['service_id'] = schema.service_id
                 update_data['price'] = service.price
 
-            if schema.appointment_date is not None:
-                update_data['appointment_date'] = schema.appointment_date
-
-            if schema.appointment_time is not None:
-                update_data['appointment_time'] = schema.appointment_time
-
+            # Preço informado manualmente tem prioridade sobre o do serviço
             if schema.price is not None:
                 try:
                     update_data['price'] = Decimal(str(schema.price))
                 except (InvalidOperation, ValueError):
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail='Formato inválido para preço',
-                    )
+                    raise _bad_request('Formato inválido para preço')
 
-            if schema.status is not None:
-                update_data['status'] = schema.status
-
-            if schema.notes is not None:
-                update_data['notes'] = schema.notes
-
-            # Validar disponibilidade se data/hora for alterada
+            # Se data/hora mudou, garante que o horário não está ocupado
             if schema.appointment_date or schema.appointment_time:
-                appointment_date = (
-                    schema.appointment_date
-                    or search_appointment.appointment_date
+                existing = await (
+                    Appointment.filter(
+                        owner_q,
+                        appointment_date=schema.appointment_date
+                        or search_appointment.appointment_date,
+                        appointment_time=schema.appointment_time
+                        or search_appointment.appointment_time,
+                        service_id=schema.service_id
+                        or search_appointment.service_id,
+                        status__in=ACTIVE_STATUSES,
+                    )
+                    .exclude(id=target_appointment)
+                    .first()
                 )
-                appointment_time = (
-                    schema.appointment_time
-                    or search_appointment.appointment_time
-                )
-                service_id = schema.service_id or search_appointment.service_id
-
-                # Verificar se o novo horário está disponível
-                existing_query = Appointment.filter(
-                    Q(user_id=company_id) | Q(trial_account_id=company_id),
-                    appointment_date=appointment_date,
-                    appointment_time=appointment_time,
-                    service_id=service_id,
-                    status__in=['scheduled', 'confirmed'],
-                ).exclude(id=target_appointment)
-
-                existing = await existing_query.first()
 
                 if existing:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail='Horário já ocupado por outro agendamento',
+                    raise _bad_request(
+                        'Horário já ocupado por outro agendamento'
                     )
 
-            # Atualizar o agendamento
+            # `updated_at` precisa ser preenchido à mão: o auto_now do Tortoise
+            # não é aplicado em update() feito direto pelo queryset.
             update_data['updated_at'] = datetime.utcnow()
             await Appointment.filter(id=target_appointment).update(
                 **update_data
             )
 
-            # Buscar o agendamento atualizado
             updated_appointment = (
                 await Appointment.filter(id=target_appointment)
                 .select_related('service', 'client')
                 .first()
             )
 
-            # Atualizar cliente se telefone foi alterado
+            # Telefone alterado: reassocia o agendamento ao cliente correto
             if (
                 schema.client_phone is not None
                 and updated_appointment.client_id
             ):
-                client = await Client.filter(
-                    id=updated_appointment.client_id
-                ).first()
-                if client and client.phone != schema.client_phone:
-                    # Buscar cliente existente com novo telefone
-                    client_query = Q(phone=schema.client_phone)
-                    if is_trial:
-                        client_query &= Q(trial_account_id=company_id)
-                    else:
-                        client_query &= Q(user_id=company_id)
-
-                    new_client = await Client.filter(client_query).first()
-
-                    if new_client:
-                        await Appointment.filter(id=target_appointment).update(
-                            client_id=new_client.id
-                        )
-                        if schema.client_name:
-                            new_client.full_name = schema.client_name
-                            await new_client.save()
-                    else:
-                        # Criar novo cliente
-                        new_client_data = {
-                            'full_name': schema.client_name
-                            or search_appointment.client_name,
-                            'phone': schema.client_phone,
-                            'total_appointments': 1,
-                            'is_active': True,
-                        }
-
-                        if is_trial:
-                            new_client_data['trial_account_id'] = company_id
-                            new_client_data['user_id'] = None
-                        else:
-                            new_client_data['user_id'] = company_id
-                            new_client_data['trial_account_id'] = None
-
-                        new_client = await Client.create(**new_client_data)
-                        await Appointment.filter(id=target_appointment).update(
-                            client_id=new_client.id
-                        )
+                await self._relink_client_by_phone(
+                    company_id,
+                    is_trial,
+                    target_appointment,
+                    updated_appointment.client_id,
+                    schema,
+                    search_appointment.client_name,
+                )
 
             return {
                 'success': True,
@@ -765,3 +845,31 @@ class Appointments:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f'Erro ao atualizar agendamento: {str(e)}',
             )
+
+
+
+    async def delete_one_appointment(
+        self, target_appointment: int
+    ) -> Dict[str, Any]:
+        """
+        Remove um agendamento da empresa alvo.
+
+        Retorna 404 se o agendamento não existir ou pertencer a outra empresa.
+        """
+        company, is_trial = await self._get_company()
+
+        appointment = await Appointment.filter(
+            self._owner_q(company.company_id(), is_trial),
+            id=target_appointment,
+        ).first()
+
+        if not appointment:
+            raise _not_found('Agendamento não encontrado')
+
+        await appointment.delete()
+
+        return {
+            'success': True,
+            'message': 'Agendamento removido com sucesso',
+            'appointment_id': target_appointment,
+        }

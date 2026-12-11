@@ -258,8 +258,9 @@ async function loadTodaysAppointments() {
         appointmentsModule = await import('./appointments.js');
     }
 
-    const today = new Date().toISOString().split('T')[0];
-    return appointmentsModule.loadAppointments({ date: today });
+    // const today = new Date().toISOString().split('T')[0];
+
+    return appointmentsModule.loadAppointments({});
 }
 
 // ================================
@@ -611,10 +612,10 @@ async function initialize() {
     }
 
     // Configurar data filter
-    const dateFilter = document.getElementById('appointmentDateFilter');
-    if (dateFilter) {
-        dateFilter.valueAsDate = new Date();
-    }
+    // const dateFilter = document.getElementById('appointmentDateFilter');
+    // if (dateFilter) {
+         //dateFilter.valueAsDate = new Date();
+    //}
 
     // Configurar nome do usuário
     const userData = localStorage.getItem('agendame_user');
