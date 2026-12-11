@@ -1,7 +1,7 @@
 // home.js - Módulo para dashboard e estatísticas (versão atualizada)
 
 import { appState } from './appState.js';
-import { loadAppointments, updateNextAppointmentsList } from './appointments.js';
+import { loadAppointments, getUpcomingAppointmentsForDashboard } from './appointments.js';
 import {
     activeServices,
     allAppointmentsCount,
@@ -71,29 +71,104 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 /**
+ * Formata valor monetário
+ */
+function formatCurrency(value) {
+    const numValue = parseFloat(value) || 0;
+    return numValue.toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL'
+    });
+}
+
+/**
+ * Formata data para exibição
+ */
+function formatDateDisplay(dateString) {
+    if (!dateString) return '--/--/----';
+
+    try {
+        const date = new Date(dateString);
+        const today = new Date();
+        const tomorrow = new Date(today);
+        tomorrow.setDate(today.getDate() + 1);
+
+        if (date.toDateString() === today.toDateString()) {
+            return 'Hoje';
+        }
+
+        if (date.toDateString() === tomorrow.toDateString()) {
+            return 'Amanhã';
+        }
+
+        return date.toLocaleDateString('pt-BR', {
+            weekday: 'short',
+            day: '2-digit',
+            month: 'short'
+        });
+
+    } catch (error) {
+        return dateString;
+    }
+}
+
+/**
+ * Retorna classe CSS para status
+ */
+function getStatusClass(status) {
+    const statusClasses = {
+        'scheduled': 'status-scheduled',
+        'confirmed': 'status-confirmed',
+        'completed': 'status-completed',
+        'cancelled': 'status-cancelled',
+        'no_show': 'status-no-show'
+    };
+    return statusClasses[status] || 'status-scheduled';
+}
+
+/**
+ * Retorna texto para status
+ */
+function getStatusText(status) {
+    const statusTexts = {
+        'scheduled': 'Agendado',
+        'confirmed': 'Confirmado',
+        'completed': 'Concluído',
+        'cancelled': 'Cancelado',
+        'no_show': 'Não Compareceu'
+    };
+    return statusTexts[status] || 'Agendado';
+}
+
+/**
+ * Retorna a data atual como string no formato local
+ */
+function getLocalDateString(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+/**
  * Atualiza o contador de agendamentos de hoje
  */
 export async function updateTodayAppointmentsCount() {
     if (!todayAppointmentsEl) return;
 
     try {
-        const today = new Date().toISOString().split('T')[0];
-        let count = 0;
+        const today = getLocalDateString();
+        const appointments = appState.appointments || [];
 
-        if (appState.appointments && Array.isArray(appState.appointments)) {
-            const todayApps = appState.appointments.filter(appointment => {
-                const appDate = appointment.date || appointment.appointment_date;
-                const isToday = appDate === today;
-                const isValidStatus = appointment.status !== 'cancelled' &&
-                                     appointment.status !== 'no_show';
-                return isToday && isValidStatus;
-            });
-            count = todayApps.length;
-        }
+        const count = appointments.filter(appointment => {
+            const appDate = appointment.date || appointment.appointment_date;
+            return appDate === today &&
+                appointment.status !== 'cancelled' &&
+                appointment.status !== 'no_show';
+        }).length;
 
         todayAppointmentsEl.textContent = count;
         return count;
-
     } catch (error) {
         console.error('Erro ao atualizar contador de agendamentos de hoje:', error);
         todayAppointmentsEl.textContent = '0';
@@ -108,30 +183,22 @@ export function updateTodayRevenue() {
     if (!todayRevenue) return;
 
     try {
-        const today = new Date().toISOString().split('T')[0];
-        let totalRevenue = 0;
+        const today = getLocalDateString();
+        const appointments = appState.appointments || [];
 
-        if (appState.appointments && Array.isArray(appState.appointments)) {
-            const todayRevenueApps = appState.appointments.filter(appointment => {
+        const totalRevenue = appointments
+            .filter(appointment => {
                 const appDate = appointment.date || appointment.appointment_date;
-                const isValidStatus = appointment.status === 'confirmed' ||
-                                     appointment.status === 'completed';
-                return appDate === today && isValidStatus;
-            });
+                return appDate === today &&
+                    ['confirmed', 'completed'].includes(appointment.status);
+            })
+            .reduce((total, appointment) => {
+                const price = Number(appointment.price || appointment.service?.price || 0);
+                return total + (Number.isFinite(price) ? price : 0);
+            }, 0);
 
-            todayRevenueApps.forEach(appointment => {
-                const price = parseFloat(appointment.price || appointment.service?.price || 0);
-                if (!isNaN(price)) {
-                    totalRevenue += price;
-                }
-            });
-        }
-
-        const formattedRevenue = formatCurrency(totalRevenue);
-        todayRevenue.textContent = formattedRevenue;
-
+        todayRevenue.textContent = formatCurrency(totalRevenue);
         return totalRevenue;
-
     } catch (error) {
         console.error('Erro ao calcular receita de hoje:', error);
         todayRevenue.textContent = 'R$ 0,00';
@@ -214,40 +281,31 @@ export function updateAllCounts() {
 /**
  * Atualiza a lista de próximos agendamentos no dashboard
  */
-export async function updateNextAppointments() {
+export async function updateNextAppointments(appointments = appState.appointments || []) {
     if (!nextAppointmentsList) return;
 
     try {
-        const today = new Date();
-        const nextWeek = new Date(today);
-        nextWeek.setDate(today.getDate() + 7);
+        const today = getLocalDateString();
+        const endDate = new Date();
+        endDate.setDate(endDate.getDate() + 7);
+        const lastDay = getLocalDateString(endDate);
 
-        let upcomingApps = [];
+        const upcomingApps = appointments
+            .filter(appointment => {
+                const appDate = String(
+                    appointment.date || appointment.appointment_date || ''
+                ).slice(0, 10);
 
-        if (appState.appointments && Array.isArray(appState.appointments)) {
-            upcomingApps = appState.appointments.filter(appointment => {
-                const appDateStr = appointment.date || appointment.appointment_date;
-                if (!appDateStr) return false;
-
-                const appDate = new Date(appDateStr);
-                const isValidDate = appDate >= today && appDate <= nextWeek;
-                const isValidStatus = appointment.status !== 'cancelled' &&
-                                     appointment.status !== 'no_show' &&
-                                     appointment.status !== 'completed';
-
-                return isValidDate && isValidStatus;
-            });
-
-            // Ordenar por data mais próxima
-            upcomingApps.sort((a, b) => {
-                const dateA = new Date(a.date || a.appointment_date);
-                const dateB = new Date(b.date || b.appointment_date);
-                return dateA - dateB;
-            });
-
-            // Limitar a 5 agendamentos
-            upcomingApps = upcomingApps.slice(0, 5);
-        }
+                return appDate >= today &&
+                    appDate <= lastDay &&
+                    !['cancelled', 'no_show', 'completed'].includes(appointment.status);
+            })
+            .sort((a, b) => {
+                const dateA = `${a.date || a.appointment_date || ''} ${a.time || a.appointment_time || ''}`;
+                const dateB = `${b.date || b.appointment_date || ''} ${b.time || b.appointment_time || ''}`;
+                return dateA.localeCompare(dateB);
+            })
+            .slice(0, 5);
 
         // Renderizar lista
         if (upcomingApps.length === 0) {
@@ -261,7 +319,12 @@ export async function updateNextAppointments() {
         }
 
         nextAppointmentsList.innerHTML = upcomingApps.map(appointment => {
-            const clientName = appointment.client?.name || appointment.client_name || 'Cliente não informado';
+            const clientName =
+                appointment.client?.name ||
+                appointment.client?.full_name ||
+                appointment.client_name ||
+                appointment.customer?.name ||
+                'Cliente não informado';
             const serviceName = appointment.service?.name || appointment.service_name || 'Serviço não informado';
             const appDate = appointment.date || appointment.appointment_date;
             const appTime = appointment.time || appointment.appointment_time || '--:--';
@@ -346,33 +409,56 @@ export function updateUserName() {
  * Atualiza todo o dashboard de uma vez
  */
 export async function refreshDashboard() {
-    console.log('🔄 Atualizando dashboard...');
-
     setLoading(true);
 
     try {
-        // 1. Informações do usuário
         updateUserName();
 
-        // 2. Estatísticas principais
+        const [appointmentsResult, upcomingResult] = await Promise.allSettled([
+            loadAppointments({}),
+            getUpcomingAppointmentsForDashboard(7)
+        ]);
+
+        if (appointmentsResult.status === 'fulfilled') {
+            const result = appointmentsResult.value;
+            const appointments = Array.isArray(result)
+                ? result
+                : result?.appointments;
+
+            if (Array.isArray(appointments)) {
+                appState.appointments = appointments;
+            }
+        } else {
+            console.error('Falha ao carregar indicadores:', appointmentsResult.reason);
+        }
+
         updateTodayAppointmentsCount();
         updateTodayRevenue();
-        updateClientsCount();
+        await updateClientsCount();
         updateActiveServicesCount();
-
-        // 3. Contadores gerais
         updateAllCounts();
 
-        // 4. Próximos agendamentos
-        await updateNextAppointments();
+        if (upcomingResult.status === 'fulfilled') {
+            const result = upcomingResult.value;
+            const upcoming = Array.isArray(result)
+                ? result
+                : result?.appointments || [];
 
-        // 5. Efeito visual de atualização
+            await updateNextAppointments(upcoming);
+        } else {
+            console.error('Falha ao carregar próximos agendamentos:', upcomingResult.reason);
+            if (nextAppointmentsList) {
+                nextAppointmentsList.innerHTML = `
+                    <div class="appointments-list-error">
+                        <p>Não foi possível carregar os agendamentos.</p>
+                    </div>
+                `;
+            }
+        }
+
         highlightUpdatedCards();
-
-        console.log('✅ Dashboard atualizado com sucesso');
-
     } catch (error) {
-        console.error('🚨 Erro ao atualizar dashboard:', error);
+        console.error('Erro ao atualizar dashboard:', error);
         showAlert('Erro ao atualizar dashboard', 'error');
     } finally {
         setLoading(false);
@@ -437,80 +523,6 @@ function setupDashboardEvents() {
             }
         });
     });
-}
-
-// ================================
-// FUNÇÕES AUXILIARES
-// ================================
-
-/**
- * Formata valor monetário
- */
-function formatCurrency(value) {
-    const numValue = parseFloat(value) || 0;
-    return numValue.toLocaleString('pt-BR', {
-        style: 'currency',
-        currency: 'BRL'
-    });
-}
-
-/**
- * Formata data para exibição
- */
-function formatDateDisplay(dateString) {
-    if (!dateString) return '--/--/----';
-
-    try {
-        const date = new Date(dateString);
-        const today = new Date();
-        const tomorrow = new Date(today);
-        tomorrow.setDate(today.getDate() + 1);
-
-        if (date.toDateString() === today.toDateString()) {
-            return 'Hoje';
-        }
-
-        if (date.toDateString() === tomorrow.toDateString()) {
-            return 'Amanhã';
-        }
-
-        return date.toLocaleDateString('pt-BR', {
-            weekday: 'short',
-            day: '2-digit',
-            month: 'short'
-        });
-
-    } catch (error) {
-        return dateString;
-    }
-}
-
-/**
- * Retorna classe CSS para status
- */
-function getStatusClass(status) {
-    const statusClasses = {
-        'scheduled': 'status-scheduled',
-        'confirmed': 'status-confirmed',
-        'completed': 'status-completed',
-        'cancelled': 'status-cancelled',
-        'no_show': 'status-no-show'
-    };
-    return statusClasses[status] || 'status-scheduled';
-}
-
-/**
- * Retorna texto para status
- */
-function getStatusText(status) {
-    const statusTexts = {
-        'scheduled': 'Agendado',
-        'confirmed': 'Confirmado',
-        'completed': 'Concluído',
-        'cancelled': 'Cancelado',
-        'no_show': 'Não Compareceu'
-    };
-    return statusTexts[status] || 'Agendado';
 }
 
 // ================================
