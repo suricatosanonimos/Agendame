@@ -57,6 +57,12 @@ async def get_clients(
     """
     try:
         services_domain = Services(target_company_id=current_user.id)
+        print(f"ID do usuário atual: {current_user.id}")
+        print(f"ID do usuário atual: {current_user.id}")
+        print(f"ID do usuário atual: {current_user.id}")
+        print(f"ID do usuário atual: {current_user.id}")
+        print(f"ID do usuário atual: {current_user.id}")
+
         return await services_domain.get_clients(
             search_query=search_query, limit=limit, offset=offset
         )

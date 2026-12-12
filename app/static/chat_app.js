@@ -125,7 +125,6 @@ function setupEventListeners() {
 // ============================================
 // FUNÇÕES DE CARREGAMENTO DE DADOS
 // ============================================
-
 // Carregar informações da empresa
 async function loadCompanyInfo() {
     showLoading(true);
@@ -137,6 +136,13 @@ async function loadCompanyInfo() {
                 'Accept': 'application/json'
             }
         });
+
+        // ⬇️ ADICIONE ESTE BLOCO AQUI ⬇️
+        // Se a empresa não for encontrada (404), redireciona para a página de erro
+        if (response.status === 404) {
+            window.location.href = '/404';
+            return;
+        }
 
         if (!response.ok) {
             const errorData = await response.json();
@@ -161,6 +167,12 @@ async function loadCompanyInfo() {
         console.log(`Serviços disponíveis: ${chatState.services.length}`);
 
     } catch (error) {
+        // Se for um erro de rede (TypeError) ou outro, tenta redirecionar também
+        if (error.message.includes('404')) {
+             window.location.href = '/404';
+             return;
+        }
+        
         console.error('Erro ao carregar empresa:', error);
         showErrorMessage(error.message || 'Empresa não encontrada. Verifique o link de agendamento.');
         throw error;

@@ -1,5 +1,5 @@
 # app/service/jwt/depends.py
-
+import logging
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -8,7 +8,7 @@ from pydantic import BaseModel, EmailStr
 
 from app.models.trial import TrialAccount
 from app.models.user import User
-from app.service.jwt.jwt_decode_token import DecodeToken, TokenPayload
+from app.service.jwt.jwt_decode_token import DecodeToken
 
 # Criamos um schema que pode aceitar token de header OU cookie
 oauth2_scheme = OAuth2PasswordBearer(
@@ -16,6 +16,8 @@ oauth2_scheme = OAuth2PasswordBearer(
     scheme_name='JWT',
     auto_error=False,  # IMPORTANTE: Não lançar erro automaticamente
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SystemUser(BaseModel):
@@ -31,15 +33,20 @@ class SystemUser(BaseModel):
 
     model_config = {'from_attributes': True}
 
+# app/service/jwt/depends.py
 
 async def get_current_user(
     request: Request, token: Optional[str] = Depends(oauth2_scheme)
-) -> Optional[SystemUser]:
+) -> SystemUser:
     """
     Obtém o usuário atual verificando token em:
     1. Header Authorization (Bearer)
     2. Cookie access_token
+
     Aceita tanto usuários regulares quanto trial.
+
+    Sempre lança HTTPException(401) se a autenticação falhar,
+    nunca retorna None.
     """
 
     # Se não tem token no header, tenta do cookie
@@ -47,10 +54,12 @@ async def get_current_user(
         token = request.cookies.get('access_token')
 
     if not token:
-        print('DEBUG get_current_user: Nenhum token encontrado')
-        return None
-
-    # print(f'DEBUG get_current_user: Token encontrado ({len(token)} chars)')
+        logger.debug('get_current_user: Nenhum token encontrado')
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Token não fornecido',
+            headers={'WWW-Authenticate': 'Bearer'},
+        )
 
     try:
         # Decodifica o token
@@ -58,26 +67,22 @@ async def get_current_user(
 
         # O subject do token deve ser o user_id
         user_id = token_data.user_id
-        print(f'DEBUG get_current_user: user_id do token = {user_id}')
+        is_trial = token_data.is_trial
+        user_model = TrialAccount if is_trial else User
+        user = await user_model.get_or_none(id=user_id)
 
-        # Primeiro tenta buscar usuário regular
-        user = await User.get_or_none(id=user_id)
-        is_trial = False
-
-        # Se não encontrou usuário regular, tenta trial
+        # Faz fallback para tokens antigos ou claims inconsistentes.
         if not user:
-            user = await TrialAccount.get_or_none(id=user_id)
-            is_trial = True if user else False
+            fallback_model = User if is_trial else TrialAccount
+            user = await fallback_model.get_or_none(id=user_id)
+            is_trial = fallback_model is TrialAccount
 
         if not user:
-            print(
-                f'DEBUG get_current_user: Usuário {user_id} não encontrado em nenhuma tabela'
+            logger.info('get_current_user: Usuário não encontrado em nenhuma tabela')
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail='Usuário não encontrado',
             )
-            return None
-
-        print(
-            f'DEBUG get_current_user: Usuário encontrado: {user.email} (trial: {is_trial})'
-        )
 
         # Para trial, alguns campos podem ser diferentes
         if is_trial:
@@ -93,7 +98,6 @@ async def get_current_user(
             name = business_name
             username = user.username
 
-        # Cria o SystemUser
         return SystemUser(
             id=user.id,
             username=username,
@@ -104,9 +108,13 @@ async def get_current_user(
             is_trial=is_trial,
         )
 
-    except HTTPException as e:
-        print(f'DEBUG get_current_user: HTTPException: {e.detail}')
-        return None
+    except HTTPException:
+        # Re-lança o HTTPException do DecodeToken sem mascarar.
+        # Assim o cliente recebe 401 em vez de 500.
+        raise
     except Exception as e:
-        print(f'DEBUG get_current_user: Exception: {str(e)}')
-        return None
+        logger.critical(f'get_current_user: Exception: {str(e)}')
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Token inválido ou expirado',
+        )

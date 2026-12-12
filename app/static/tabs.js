@@ -1,7 +1,7 @@
 // tabs.js - Gerenciamento otimizado de tabs
 
 // ================================
-// CACHE DE ELEMENTOS DO DOM
+// CACHE E ESTADO
 // ================================
 let tabsCache = {
     buttons: null,
@@ -9,47 +9,77 @@ let tabsCache = {
     lastActiveTab: null
 };
 
-// Cache de funções de carregamento (lazy loading)
-const tabLoaders = {
-    dashboard: null,
-    appointments: null,
-    services: null,
-    clients: null,
-    company: null
+let isTabsInitialized = false;
+
+// Controle de carregamento (evita cliques duplos simultâneos)
+const isLoadingTab = {
+    dashboard: false,
+    appointments: false,
+    services: false,
+    clients: false,
+    company: false
 };
 
 // ================================
-// FUNÇÕES PRINCIPAIS (OTIMIZADAS)
+// INICIALIZAÇÃO
 // ================================
 
 /**
  * Inicializa o sistema de tabs
  */
 export function initTabs() {
+    if (isTabsInitialized) {
+        console.log('ℹ️ Tabs já inicializadas.');
+        return;
+    }
+
     console.time('🎯 Inicialização de tabs');
 
     // Cache de elementos
     tabsCache.buttons = document.querySelectorAll('.tab-btn');
     tabsCache.contents = document.querySelectorAll('.tab-content');
 
-    // Usar delegación de eventos
+    // Delegação de eventos (só adiciona uma vez)
     document.addEventListener('click', handleTabClick);
 
+    isTabsInitialized = true;
     console.timeEnd('🎯 Inicialização de tabs');
 }
+
+/**
+ * Manipulador de click para tabs
+ */
+function handleTabClick(e) {
+    const tabBtn = e.target.closest('.tab-btn');
+    if (!tabBtn) return;
+
+    e.preventDefault();
+
+    const tabId = tabBtn.dataset.tab;
+    if (tabId) {
+        switchTab(tabId);
+    }
+}
+
+// ================================
+// TROCA DE ABA
+// ================================
 
 /**
  * Alterna entre tabs de forma otimizada
  */
 export function switchTab(tabId) {
-    if (!tabId || tabsCache.lastActiveTab === tabId) return;
+    if (!tabId) return;
+    
+    // Se clicar na mesma aba, não faz nada
+    if (tabsCache.lastActiveTab === tabId) return;
 
     console.time(`🔄 Mudança para tab: ${tabId}`);
 
     // Atualizar cache
     tabsCache.lastActiveTab = tabId;
 
-    // Atualizar UI usando dataset para performance
+    // Atualizar UI
     updateTabUI(tabId);
 
     // Carregar dados da tab (lazy loading)
@@ -58,17 +88,13 @@ export function switchTab(tabId) {
     });
 }
 
-// ================================
-// FUNÇÕES AUXILIARES (OTIMIZADAS)
-// ================================
-
 /**
- * Atualiza a UI das tabs de forma eficiente
+ * Atualiza a UI das tabs
  */
 function updateTabUI(activeTabId) {
     if (!tabsCache.buttons || !tabsCache.contents) {
-        console.warn('Cache de tabs não inicializado');
-        return;
+        // Se o cache estiver vazio, atualiza
+        refreshTabCache();
     }
 
     // Atualizar botões
@@ -83,98 +109,80 @@ function updateTabUI(activeTabId) {
     });
 }
 
+// ================================
+// LAZY LOADING (CARREGAR DADOS)
+// ================================
+
 /**
- * Carrega dados da tab com lazy loading
+ * Carrega os dados da tab selecionada
  */
 async function loadTabData(tabId) {
+    // Previne múltiplos cliques simultâneos na mesma aba
+    if (isLoadingTab[tabId]) return;
+    isLoadingTab[tabId] = true;
+
     try {
         switch(tabId) {
             case 'dashboard':
-                await loadTabModule('dashboard', './dashboard.js', 'loadDashboardData');
+                // O dashboard normalmente é carregado pelo main.js ou home.js
+                await loadTabModule('dashboard', './home.js', 'refreshDashboard');
                 break;
+
             case 'appointments':
                 await loadTabModule('appointments', './appointments.js', 'loadAppointments');
                 break;
+
             case 'services':
                 await loadTabModule('services', './services.js', 'loadServices');
                 break;
+
             case 'clients':
                 await loadTabModule('clients', './clients.js', 'loadClients');
                 break;
+
             case 'company':
-                await loadTabModule('company', './company.js', 'loadCompanyInfo');
+                await loadTabModule('company', './company.js', 'loadCompanyData');
                 break;
+
             default:
                 console.warn(`Tab desconhecida: ${tabId}`);
         }
     } catch (error) {
         console.error(`Erro ao carregar tab ${tabId}:`, error);
+    } finally {
+        isLoadingTab[tabId] = false;
     }
 }
 
 /**
- * Carrega módulo de forma lazy
+ * Importa dinamicamente o módulo e executa a função
  */
 async function loadTabModule(tabKey, modulePath, functionName) {
-    // Verificar se já está carregado
-    if (tabLoaders[tabKey]) {
-        return await tabLoaders[tabKey]();
-    }
-
-    // Carregar módulo dinamicamente
-    console.log(`📦 Carregando módulo para ${tabKey}...`);
-
-    const loader = async () => {
-        try {
-            const module = await import(modulePath);
-            if (module[functionName]) {
-                return await module[functionName]();
-            }
-            return null;
-        } catch (error) {
-            console.error(`Erro ao carregar módulo ${modulePath}:`, error);
-            return null;
+    try {
+        // console.log(`📦 Carregando módulo para ${tabKey}...`);
+        
+        const module = await import(modulePath);
+        
+        if (module[functionName]) {
+            return await module[functionName]();
         }
-    };
-
-    // Armazenar no cache
-    tabLoaders[tabKey] = loader;
-    return await loader();
-}
-
-/**
- * Manipulador de click para tabs (delegación)
- */
-function handleTabClick(e) {
-    const tabBtn = e.target.closest('.tab-btn');
-    if (!tabBtn) return;
-
-    e.preventDefault();
-
-    const tabId = tabBtn.dataset.tab;
-    if (tabId) {
-        switchTab(tabId);
+        
+        return null;
+    } catch (error) {
+        console.error(`Erro ao carregar módulo ${modulePath}:`, error);
+        return null;
     }
 }
+
+// ================================
+// FUNÇÕES AUXILIARES
+// ================================
 
 /**
  * Retorna a tab ativa atual
  */
 export function getActiveTab() {
     return tabsCache.lastActiveTab;
-}
-
-/**
- * Retorna todas as tabs disponíveis
- */
-export function getAvailableTabs() {
-    if (!tabsCache.buttons) return [];
-
-    return Array.from(tabsCache.buttons).map(btn => ({
-        id: btn.dataset.tab,
-        name: btn.textContent.trim(),
-        icon: btn.querySelector('i')?.className || ''
-    }));
 }
 
 /**
@@ -194,105 +202,12 @@ export function refreshTabCache() {
 }
 
 /**
- * Adiciona uma nova tab dinamicamente
- */
-export function addTab(tabId, tabName, iconClass = 'fas fa-plus') {
-    if (!tabsCache.buttons) return false;
-
-    try {
-        // Criar botão da tab
-        const tabBtn = document.createElement('button');
-        tabBtn.className = 'tab-btn';
-        tabBtn.dataset.tab = tabId;
-        tabBtn.innerHTML = `<i class="${iconClass}"></i> ${tabName}`;
-
-        // Adicionar ao container de tabs
-        const tabsContainer = document.querySelector('.tabs');
-        if (tabsContainer) {
-            tabsContainer.appendChild(tabBtn);
-
-            // Criar conteúdo da tab
-            const tabContent = document.createElement('div');
-            tabContent.className = 'tab-content';
-            tabContent.id = `${tabId}Tab`;
-            tabContent.innerHTML = `
-                <div class="dashboard-header">
-                    <div class="dashboard-title">
-                        <h1><i class="${iconClass}"></i> ${tabName}</h1>
-                        <p>Gerencie ${tabName.toLowerCase()}</p>
-                    </div>
-                </div>
-                <div class="card">
-                    <div class="card-body">
-                        <p>Conteúdo da tab ${tabName}</p>
-                    </div>
-                </div>
-            `;
-
-            // Adicionar ao container de conteúdo
-            const mainContent = document.querySelector('.main-content .container');
-            if (mainContent) {
-                mainContent.appendChild(tabContent);
-            }
-
-            // Atualizar cache
-            refreshTabCache();
-
-            return true;
-        }
-    } catch (error) {
-        console.error('Erro ao adicionar tab:', error);
-    }
-
-    return false;
-}
-
-/**
- * Remove uma tab dinamicamente
- */
-export function removeTab(tabId) {
-    if (!tabsCache.buttons || tabId === 'dashboard') {
-        console.warn('Não é possível remover a tab dashboard');
-        return false;
-    }
-
-    try {
-        // Remover botão
-        const tabBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-        if (tabBtn) tabBtn.remove();
-
-        // Remover conteúdo
-        const tabContent = document.getElementById(`${tabId}Tab`);
-        if (tabContent) tabContent.remove();
-
-        // Se a tab removida estava ativa, ativar dashboard
-        if (tabsCache.lastActiveTab === tabId) {
-            switchTab('dashboard');
-        }
-
-        // Limpar cache do loader
-        if (tabLoaders[tabId]) {
-            delete tabLoaders[tabId];
-        }
-
-        // Atualizar cache
-        refreshTabCache();
-
-        return true;
-    } catch (error) {
-        console.error('Erro ao remover tab:', error);
-        return false;
-    }
-}
-
-/**
  * Adiciona indicador de notificação a uma tab
  */
 export function addTabBadge(tabId, count, type = 'info') {
     const tabBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
     if (!tabBtn) return false;
 
-    // Remover badge existente
     const existingBadge = tabBtn.querySelector('.tab-badge');
     if (existingBadge) {
         existingBadge.remove();
@@ -314,11 +229,9 @@ export function addTabBadge(tabId, count, type = 'info') {
 // INICIALIZAÇÃO AUTOMÁTICA
 // ================================
 
-// Inicializar tabs quando o DOM estiver pronto
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initTabs);
 } else {
-    // DOM já carregado
     setTimeout(initTabs, 0);
 }
 
@@ -326,7 +239,6 @@ if (document.readyState === 'loading') {
 // EXPORTAÇÕES PARA ESCOPO GLOBAL
 // ================================
 
-// Exportar apenas funções essenciais
 window.switchTab = switchTab;
 window.getActiveTab = getActiveTab;
 window.addTabBadge = addTabBadge;

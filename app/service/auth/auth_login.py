@@ -1,4 +1,4 @@
-import os
+import logging
 from typing import Any, Dict, Optional
 from dotenv import load_dotenv
 from fastapi import HTTPException, Request, status
@@ -12,7 +12,7 @@ from app.service.jwt.auth import (create_access_token, create_refresh_token,
                                   verify_password)
 
 load_dotenv()
-
+logger = logging.getLogger(__name__)
 
 async def checking_account(
     request: Optional[Request] = None, target: Dict[str, Any] = None
@@ -82,7 +82,7 @@ async def checking_account(
 
     except HTTPException as e:
         # Se tiver Request, retorna RedirectResponse
-        print(f'Erro no login: {e.detail}')
+        logger.error(f'Erro no login: {e.detail}')
         if request:
             return RedirectResponse(
                 url=f'/login',
@@ -92,7 +92,7 @@ async def checking_account(
         raise
 
     except Exception as e:
-        print(f'Erro inesperado: {e}')
+        logger.error(f'Erro inesperado: {e}')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail='Erro interno no servidor',
@@ -167,7 +167,7 @@ async def checking_account_trial(
         }
 
     except HTTPException as e:
-        print(f'Erro no login trial: {e.detail}')
+        logger.error(f'Erro no login trial: {e.detail}')
         if request:
             return RedirectResponse(
                 url=f'/login',
@@ -176,7 +176,7 @@ async def checking_account_trial(
         raise
 
     except Exception as e:
-        print(f'Erro inesperado: {e}')
+        logger.error(f'Erro inesperado: {e}')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail='Erro interno no servidor',

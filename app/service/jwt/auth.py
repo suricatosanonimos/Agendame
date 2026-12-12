@@ -138,7 +138,7 @@ def verify_refresh_token(token: str) -> str:
                 detail='Refresh token inválido',
             )
 
-        logger.info(f'Refresh token válido para employee_id: {employee_id}')
+        logger.info('Refresh token válido para employee_id')
         return employee_id
 
     except JWTError as e:

@@ -1,5 +1,5 @@
 import os
-import re
+import logging
 from pathlib import Path
 from typing import List, Optional
 from urllib.parse import quote
@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.base import BaseHTTPMiddleware
 
-
+logger = logging.getLogger(__name__)
 # ======================================================
 # URL_FOR RELATIVO (Codespaces / proxy reverso)
 # ======================================================
@@ -45,7 +45,7 @@ def relative_url_for(name, *args, **kwargs):
     try:
         return app.url_path_for(name, **kwargs)
     except Exception as e:
-        print(f"[url_for] Erro ao gerar path para '{name}': {e}")
+        logger.error(f"[url_for] Erro ao gerar path para '{name}': {e}")
         return f"/{name}"
 
 
@@ -70,12 +70,12 @@ class TemplatesConfig:
                 os.path.dirname(os.path.abspath(__file__))
             )
         )
-        print(f'BASE_DIR: {self.BASE_DIR}')
+        logger.info(f'BASE_DIR: {self.BASE_DIR}')
 
         # Diretório de templates → <PROJECT_ROOT>/app/templates
         self.template_dir = os.path.join(self.BASE_DIR, 'app', 'templates')
         self.templates = Jinja2Templates(directory=str(self.template_dir))
-        print(f'TEMPLATE DIR: {self.template_dir} (exists={os.path.exists(self.template_dir)})')
+        logger.info(f'TEMPLATE DIR: {self.template_dir} (exists={os.path.exists(self.template_dir)})')
 
         # Registra url_for relativo como global do Jinja2
         # (garante que {{ url_for('nome_rota') }} gere apenas "/rota")
@@ -86,11 +86,11 @@ class TemplatesConfig:
 
         # Verificar/criar o diretório static
         if not os.path.exists(self.static_dir):
-            print(f'Aviso: Diretório static não encontrado: {self.static_dir}')
+            logger.info('Aviso: Diretório static não encontrado')
             os.makedirs(self.static_dir, exist_ok=True)
-            print(f'Diretório static criado: {self.static_dir}')
+            logger.info('Diretório static criado')
 
-        print(f'STATICO ENCONTRADO: {self.static_dir}')
+        logger.info('STATICO ENCONTRADO')
 
     # --------------------------------------------------
     def bind_app(self, app):
@@ -107,7 +107,6 @@ class TemplatesConfig:
 ########################################################################
 templates_config = TemplatesConfig()
 templates = templates_config.templates
-
 
 # ======================================================
 # MIDDLEWARE DE AUTENTICAÇÃO
@@ -134,6 +133,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             '/auth/agendame/trial',     # Página de trial (legado)
             '/404',                     # Página 404
             '/health',
+            '/agendame/trial',          # Página de trial (legado)
             '/ping',
             '/keepalive',
             '/docs',
@@ -150,23 +150,25 @@ class AuthMiddleware(BaseHTTPMiddleware):
             '/auth/register',           # API de registro
             '/auth/signup/free-trial',  # API de trial
             '/auth/debug',              # API de debug
+            '/auth/login/web',          # API de login web (legacy)
+            '/auth/logout',             # API de logout
         }
 
         # Prefixos de rotas públicas
         self.public_prefixes = [
+            '/agendame/trial',
             '/static/',
             '/docs/',
             '/redoc/',
             '/openapi',
             '/favicon',
-            '/health',  # Para monitoramento
+            '/health',
         ]
 
         # Hosts/domínios permitidos
         self.allowed_hosts = self._get_allowed_hosts()
 
         # Padrões de hosts dinâmicos (Codespaces, Gitpod, etc.)
-        # Match em qualquer host que termine com esses domínios
         self.allowed_host_suffixes = self._get_allowed_host_suffixes()
 
     # --------------------------------------------------
@@ -176,11 +178,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if hosts_str:
             return [host.strip() for host in hosts_str.split(',') if host.strip()]
 
-        # Hosts padrão
         default_hosts = ['localhost', '127.0.0.1', '0.0.0.0']
 
         if self.is_production:
-            # Em produção, adicione seu domínio
             domain = os.getenv('DOMAIN')
             if domain:
                 default_hosts.append(domain)
@@ -190,26 +190,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     # --------------------------------------------------
     def _get_allowed_host_suffixes(self) -> List[str]:
-        """
-        Obtém sufixos de hosts permitidos (para ambientes dinâmicos).
-        Cobre Codespaces, Gitpod, Render, Railway, Fly.io, etc.
-        """
+        """Obtém sufixos de hosts permitidos (para ambientes dinâmicos)."""
         suffixes = [
-            '.app.github.dev',      # GitHub Codespaces
-            '.githubpreview.dev',   # Codespaces (preview antigo)
-            '.gitpod.io',           # Gitpod
-            '.onrender.com',        # Render
-            '.up.railway.app',      # Railway
-            '.fly.dev',             # Fly.io
-            '.ngrok.io',            # ngrok
-            '.ngrok-free.app',      # ngrok (novo)
-            '.trycloudflare.com',   # Cloudflare Tunnel
-            '.loca.lt',             # localtunnel
-            '.vercel.app',          # Vercel (preview)
-            '.netlify.app',         # Netlify (preview)
+            '.app.github.dev',
+            '.githubpreview.dev',
+            '.gitpod.io',
+            '.onrender.com',
+            '.up.railway.app',
+            '.fly.dev',
+            '.ngrok.io',
+            '.ngrok-free.app',
+            '.trycloudflare.com',
+            '.loca.lt',
+            '.vercel.app',
+            '.netlify.app',
         ]
 
-        # Permite adicionar sufixos extras via env
         extra = os.getenv('ALLOWED_HOST_SUFFIXES', '')
         if extra:
             suffixes.extend(
@@ -220,21 +216,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     # --------------------------------------------------
     def _is_host_allowed(self, host: str) -> bool:
-        """
-        Verifica se o host é permitido.
-        Aceita match exato OU sufixo de domínios dinâmicos.
-        """
+        """Verifica se o host é permitido."""
         if not host:
             return False
 
-        # Remove porta se houver
         host_no_port = host.split(':')[0].lower()
 
-        # Match exato
         if host_no_port in (h.lower() for h in self.allowed_hosts):
             return True
 
-        # Match por sufixo (Codespaces, Gitpod, etc.)
         for suffix in self.allowed_host_suffixes:
             if host_no_port.endswith(suffix.lower()):
                 return True
@@ -252,7 +242,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if raw_host:
                 host = raw_host.split(':')[0]
                 if not self._is_host_allowed(host):
-                    print(f'✗ Host não permitido: {host}')
+                    logger.critical(f'✗ Host não permitido: {host}')
                     return JSONResponse(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         content={'detail': 'Host não permitido'},
@@ -260,68 +250,91 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         # Log simplificado em produção
         if self.is_production:
-            print(f'{method} {path}')
+            logger.info(f'{method} {path}')
         else:
-            print(f'\n=== MIDDLEWARE: {method} {path} ===')
+            logger.info(f'\n=== MIDDLEWARE: {method} {path} ===')
 
         # Verifica se é uma rota pública
         if self._is_public_route(path, method):
             if not self.is_production:
-                print(f'✓ Rota pública: {path}')
+                logger.info(f'✓ Rota pública: {path}')
             return await call_next(request)
 
         if not self.is_production:
-            print(f'✗ Rota protegida: {path}')
+            logger.info(f'✗ Rota protegida: {path}')
 
         # Verifica autenticação
         auth_result = await self._check_authentication(request)
 
+        if method == 'GET' and path in ('/login', '/'):
+            token = request.cookies.get('access_token')
+            if token:
+                try:
+                    """
+                    Verifica se o token é válido. Se for, redireciona para o dashboard.
+                    Se não for válido, ignora e deixa o usuário na página de login.
+                    """
+                    from app.service.jwt.jwt_decode_token import DecodeToken
+                    DecodeToken(token)
+                    return RedirectResponse(
+                        url='/agendame/dashboard',
+                        status_code=status.HTTP_303_SEE_OTHER,
+                    )
+                except Exception as e:
+                    logger.warning(f'Token inválido no cookie: {e}')
+
         if auth_result.get('authenticated'):
-            # Usuário autenticado
             if not self.is_production:
-                print('✓ Usuário autenticado: [200]')
+                logger.info('✓ Usuário autenticado: [200]')
             request.state.user = auth_result.get('user')
             return await call_next(request)
         else:
-            # Usuário não autenticado
             error_msg: Optional[str] = auth_result.get('error')
             if not self.is_production:
-                print(f'✗ Não autenticado: {error_msg}')
+                logger.info(f'✗ Não autenticado: {error_msg}')
             return await self._handle_unauthenticated(request, error_msg)
 
     # --------------------------------------------------
     def _is_public_route(self, path: str, method: str = 'GET') -> bool:
         """Verifica se a rota é pública"""
 
-        # 1. Verifica match exato em rotas públicas
+        # 0. Rotas protegidas SEMPRE têm prioridade sobre prefixos públicos
+        protected_api_prefixes = (
+            '/agendame/appointments',
+            '/agendame/clients',
+            '/agendame/company',
+            '/agendame/services',
+            '/agendame/dashboard',
+            '/company',
+            '/auth/me',
+            '/auth/update',
+            '/clients',
+        )
+        for prefix in protected_api_prefixes:
+            if path.startswith(prefix):
+                return False
+
+        # 1. Match exato em rotas públicas
         if path in self.public_routes:
             return True
 
-        # 2. Verifica APIs públicas (para métodos específicos)
+        # 2. APIs públicas (para métodos específicos)
         if path in self.public_api_routes:
-            # API de login: só é pública para POST
             if path == '/auth/login':
                 return method == 'POST'
-            # API de debug: sempre pública
             if path == '/auth/debug':
                 return True
-            # Demais APIs são públicas para todos os métodos
             return True
 
-        # 3. Verifica prefixos públicos
+        # 3. Prefixos públicos
         for prefix in self.public_prefixes:
             if path.startswith(prefix):
                 return True
 
-        # 4. Páginas de agendamento público
-        if path.startswith('/agendame/') and not path.startswith(
-            '/agendame/dashboard'
-        ):
-            # Verifica se é uma página de empresa ou agendamento público
+        # 4. Páginas públicas da empresa (/agendame/{slug})
+        if path.startswith('/agendame/') and not path.startswith('/agendame/dashboard'):
             parts = path.split('/')
             if len(parts) >= 3:
-                # Exemplos públicos: /agendame/nome-empresa
-                # Exemplos privados: /agendame/dashboard, /agendame/services
                 private_sections = [
                     'dashboard',
                     'services',
@@ -334,9 +347,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 if parts[2] not in private_sections:
                     return True
 
-        # 5. Rotas curtas de empresas (ex: /nome-empresa)
+        # 5. Slug curto na raiz (/nome-empresa)
         if len(path.split('/')) == 2 and path != '/':
-            # Exemplo: /corte-supremo
             slug = path.strip('/')
             if slug and '/' not in slug:
                 return True
@@ -350,7 +362,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
         access_token = request.cookies.get('access_token')
 
         if not access_token:
-            # Tentar obter do header Authorization
             auth_header = request.headers.get('Authorization')
             if auth_header and auth_header.startswith('Bearer '):
                 access_token = auth_header.split(' ')[1]
@@ -366,20 +377,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
             from app.models.user import User
             from app.service.jwt.jwt_decode_token import DecodeToken
 
-            # Tenta decodificar o token
             decoded_data = DecodeToken(access_token)
 
             if not decoded_data:
                 return {'authenticated': False, 'error': 'Token inválido.'}
 
-            # OBTÉM O USUÁRIO REAL DO BANCO DE DADOS
             user_id = decoded_data.user_id
 
-            # Busca primeiro na tabela de usuários normais
             user = await User.get_or_none(id=user_id)
             is_trial = False
 
-            # Se não encontrou, busca na tabela trial
             if not user:
                 user = await TrialAccount.get_or_none(id=user_id)
                 is_trial = True
@@ -390,7 +397,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     'error': 'Usuário não encontrado.',
                 }
 
-            # Adiciona informações adicionais ao usuário
             user_data = {
                 'id': user.id,
                 'email': user.email,
@@ -399,13 +405,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 'business_slug': getattr(user, 'business_slug', None),
                 'phone': getattr(user, 'phone', ''),
                 'is_trial': is_trial,
-                # Adiciona o objeto original para referência
                 '_user_obj': user,
             }
 
             return {
                 'authenticated': True,
-                'user': user_data,  # Agora com dados reais do usuário
+                'user': user_data,
                 'decoded_token': decoded_data,
             }
 
@@ -413,6 +418,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
             if not self.is_production:
                 print(f'Erro ao verificar token: {e}')
             return {'authenticated': False, 'error': 'Erro de autenticação'}
+
+    # --------------------------------------------------
+    def _is_api_route(self, path: str) -> bool:
+        """Identifica rotas que devem responder JSON (APIs)."""
+        return (
+            path.startswith('/auth/')
+            or path.startswith('/api/')
+            or path.startswith('/agendame/appointments')
+            or path.startswith('/agendame/services')
+            or path.startswith('/agendame/clients')
+            or path.startswith('/agendame/company')
+            or path.startswith('/agendame/dashboard')
+            or path.startswith('/company/')
+            or path.startswith('/clients')
+            or path.startswith('/dashboard/')
+        )
 
     # --------------------------------------------------
     async def _handle_unauthenticated(
@@ -425,52 +446,47 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not self.is_production:
             print(f'Tratando requisição não autenticada para: {path}')
 
-        # Se for uma API (começa com /api/ ou /auth/ e NÃO é login), retorna JSON
-        if (
-            path.startswith('/api/')
-            or (path.startswith('/auth/') and path != '/auth/login')
-            or path.startswith('/agendame/api/')
-        ):
-
+        # Para APIs, o usuário pediu para MANTER o redirect para login.
+        # Montamos os headers de segurança e redirecionamos.
+        if self._is_api_route(path):
             if not self.is_production:
-                print('Retornando erro JSON para API')
+                print(f'Redirecionando API para login: {path}')
 
-            # return JSONResponse(
-            #     status_code=status.HTTP_401_UNAUTHORIZED,
-            #     content={
-            #         'detail': 'Não autenticado',
-            #         'error': error or 'Acesso negado.',
-            #     },
-            #     headers={
-            #         'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-            #         'Pragma': 'no-cache'
-            #     } if self.is_production else {}
-            # )
-
-            return templates.TemplateResponse(
-                '404.html',
-                {'request': request},
-                status_code=status.HTTP_404_NOT_FOUND,
-                headers={
-                    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-                    'Pragma': 'no-cache',
-                }
-                if self.is_production
-                else {},
+            response = RedirectResponse(
+                url='/login',
+                status_code=status.HTTP_303_SEE_OTHER,
             )
+
+            response.headers.update({
+                'WWW-Authenticate': 'Bearer',
+                'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+                'Pragma': 'no-cache',
+            })
+
+            if self.is_production:
+                response.headers.update({
+                    'X-Frame-Options': 'DENY',
+                    'X-Content-Type-Options': 'nosniff',
+                    'Referrer-Policy': 'strict-origin-when-cross-origin',
+                })
+
+            return response
 
         # Se já estiver na página de login, mostra a página
         if path == '/login' or path.startswith('/agendame/trial'):
             if not self.is_production:
                 print('Já está em rota pública de login/trial')
 
-            # Chama o próximo handler (que renderizará a página)
             return await self.app(
                 request.scope, request.receive, request._send
             )
 
-        # Para rotas web, redireciona para login
-        next_url = quote(path, safe='')
+        # Para rotas web, redireciona para login (preservando a query string)
+        next_url_path = path
+        if request.url.query:
+            next_url_path += f'?{request.url.query}'
+
+        next_url = quote(next_url_path, safe='')
         redirect_url = f'/login?next={next_url}'
 
         if error:
@@ -483,16 +499,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
             url=redirect_url, status_code=status.HTTP_303_SEE_OTHER
         )
 
-        # Headers de segurança em produção
         if self.is_production:
-            response.headers.update(
-                {
-                    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
-                    'Pragma': 'no-cache',
-                    'X-Frame-Options': 'DENY',
-                    'X-Content-Type-Options': 'nosniff',
-                    'Referrer-Policy': 'strict-origin-when-cross-origin',
-                }
-            )
+            response.headers.update({
+                'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+                'Pragma': 'no-cache',
+                'X-Frame-Options': 'DENY',
+                'X-Content-Type-Options': 'nosniff',
+                'Referrer-Policy': 'strict-origin-when-cross-origin',
+            })
 
         return response

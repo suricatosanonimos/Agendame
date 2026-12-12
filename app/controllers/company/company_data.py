@@ -1,7 +1,9 @@
 import os
 
 from dotenv import load_dotenv
+from typing import Optional, Union
 
+from app.models.trial import TrialAccount
 from app.models.user import User
 from app.utils.i_requests import company_exist
 
@@ -15,7 +17,7 @@ class MyCompany:
     Atua como camada de domínio sobre o model User.
     """
 
-    def __init__(self, target_company: User):
+    def __init__(self, target_company: Optional[Union[User, TrialAccount]]) -> None:
         self.target_company = target_company
 
     @classmethod
@@ -42,6 +44,9 @@ class MyCompany:
 
     def company_id(self) -> int:
         return self.target_company.id
+    
+    def company_trial(self) -> bool:
+        return isinstance(self.target_company, TrialAccount)
 
     def company_name(self) -> str:
         return self.target_company.business_name
@@ -59,8 +64,8 @@ class MyCompany:
         return self.target_company.business_type
 
     def company_url_unic(self) -> str:
-        CURRENT_DOMINIO = os.getenv('CURRENT_DOMINIO')
-        return f'{CURRENT_DOMINIO + self.company_slug()}'
+        CURRENT_DOMINIO = os.getenv('CURRENT_DOMINIO', '')
+        return f'{CURRENT_DOMINIO.rstrip("/")}/{self.company_slug()}'
 
     def is_active(self) -> bool:
         return bool(getattr(self.target_company, 'subscription_active', True))

@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Optional
 
 from pydantic import BaseModel
 
@@ -6,14 +6,16 @@ from pydantic import BaseModel
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = 'bearer'
+    refresh_token: Optional[str] = None          # estava faltando
     user_id: int
     username: str
     email: str
     business_name: Optional[str] = None
-    slog: Optional[str] = None
-    response: Optional[Any] = None  # Não tente serializar RedirectResponse
+    slug: Optional[str] = None                   # estava 'slog' (typo)
+    is_trial: bool = False                       # estava faltando
+    days_remaining: Optional[int] = None         # estava faltando
 
     class Config:
-        arbitrary_types_allowed = (
-            True  # Pode conter cookies ou outros dados adicionais
-        )
+        # `response` e `arbitrary_types_allowed` foram removidos:
+        # o schema não deve conter RedirectResponse nem campos arbitrários.
+        str_strip_whitespace = True

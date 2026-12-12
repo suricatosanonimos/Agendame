@@ -1,4 +1,4 @@
-// home.js - Módulo para dashboard e estatísticas (versão atualizada)
+// home.js - Módulo para dashboard e estatísticas
 
 import { appState } from './appState.js';
 import { loadAppointments, getUpcomingAppointmentsForDashboard } from './appointments.js';
@@ -18,29 +18,23 @@ import {
 import { setLoading, showAlert } from './utils.js';
 
 // ================================
-// ESTATÍSTICAS DO DASHBOARD
+// MOBILE DROPDOWN
 // ================================
-
-
-// Mobile dropdown enhancements
 document.addEventListener('DOMContentLoaded', function() {
     const dropdownToggle = document.querySelector('.dropdown-toggle');
     const dropdownMenu = document.querySelector('.dropdown-menu');
 
     if (dropdownToggle && dropdownMenu) {
-        // Fechar dropdown ao tocar fora (mobile)
         document.addEventListener('click', function(e) {
             if (!e.target.closest('.dropdown') && dropdownMenu.classList.contains('show')) {
                 dropdownMenu.classList.remove('show');
             }
         });
 
-        // Prevenir fechamento ao tocar dentro do dropdown
         dropdownMenu.addEventListener('click', function(e) {
             e.stopPropagation();
         });
 
-        // Adicionar botão de fechar no mobile
         if (window.innerWidth <= 768) {
             const closeBtn = document.createElement('button');
             closeBtn.className = 'dropdown-close-btn';
@@ -48,11 +42,9 @@ document.addEventListener('DOMContentLoaded', function() {
             closeBtn.addEventListener('click', function() {
                 dropdownMenu.classList.remove('show');
             });
-
             dropdownMenu.prepend(closeBtn);
         }
 
-        // Swipe para fechar no mobile
         let startY = 0;
         dropdownMenu.addEventListener('touchstart', function(e) {
             startY = e.touches[0].clientY;
@@ -61,8 +53,6 @@ document.addEventListener('DOMContentLoaded', function() {
         dropdownMenu.addEventListener('touchmove', function(e) {
             const currentY = e.touches[0].clientY;
             const diff = currentY - startY;
-
-            // Se o usuário deslizar para baixo significativamente
             if (diff > 50) {
                 dropdownMenu.classList.remove('show');
             }
@@ -70,9 +60,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-/**
- * Formata valor monetário
- */
+// ================================
+// HELPERS
+// ================================
 function formatCurrency(value) {
     const numValue = parseFloat(value) || 0;
     return numValue.toLocaleString('pt-BR', {
@@ -81,40 +71,30 @@ function formatCurrency(value) {
     });
 }
 
-/**
- * Formata data para exibição
- */
 function formatDateDisplay(dateString) {
     if (!dateString) return '--/--/----';
-
     try {
-        const date = new Date(dateString);
+        // Força a data a ser interpretada no fuso local, não UTC
+        const [year, month, day] = dateString.split('-');
+        const date = new Date(year, month - 1, day);
+
         const today = new Date();
         const tomorrow = new Date(today);
         tomorrow.setDate(today.getDate() + 1);
 
-        if (date.toDateString() === today.toDateString()) {
-            return 'Hoje';
-        }
-
-        if (date.toDateString() === tomorrow.toDateString()) {
-            return 'Amanhã';
-        }
+        if (date.toDateString() === today.toDateString()) return 'Hoje';
+        if (date.toDateString() === tomorrow.toDateString()) return 'Amanhã';
 
         return date.toLocaleDateString('pt-BR', {
             weekday: 'short',
             day: '2-digit',
             month: 'short'
         });
-
     } catch (error) {
         return dateString;
     }
 }
 
-/**
- * Retorna classe CSS para status
- */
 function getStatusClass(status) {
     const statusClasses = {
         'scheduled': 'status-scheduled',
@@ -126,9 +106,6 @@ function getStatusClass(status) {
     return statusClasses[status] || 'status-scheduled';
 }
 
-/**
- * Retorna texto para status
- */
 function getStatusText(status) {
     const statusTexts = {
         'scheduled': 'Agendado',
@@ -140,9 +117,6 @@ function getStatusText(status) {
     return statusTexts[status] || 'Agendado';
 }
 
-/**
- * Retorna a data atual como string no formato local
- */
 function getLocalDateString(date = new Date()) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -150,23 +124,20 @@ function getLocalDateString(date = new Date()) {
     return `${year}-${month}-${day}`;
 }
 
-/**
- * Atualiza o contador de agendamentos de hoje
- */
+// ================================
+// CONTADORES (SÓ RENDERIZAM O appState)
+// ================================
 export async function updateTodayAppointmentsCount() {
     if (!todayAppointmentsEl) return;
-
     try {
         const today = getLocalDateString();
         const appointments = appState.appointments || [];
-
         const count = appointments.filter(appointment => {
-            const appDate = appointment.date || appointment.appointment_date;
+            const appDate = String(appointment.date || appointment.appointment_date || '').slice(0, 10);
             return appDate === today &&
                 appointment.status !== 'cancelled' &&
                 appointment.status !== 'no_show';
         }).length;
-
         todayAppointmentsEl.textContent = count;
         return count;
     } catch (error) {
@@ -176,19 +147,14 @@ export async function updateTodayAppointmentsCount() {
     }
 }
 
-/**
- * Atualiza a receita de hoje
- */
 export function updateTodayRevenue() {
     if (!todayRevenue) return;
-
     try {
         const today = getLocalDateString();
         const appointments = appState.appointments || [];
-
         const totalRevenue = appointments
             .filter(appointment => {
-                const appDate = appointment.date || appointment.appointment_date;
+                const appDate = String(appointment.date || appointment.appointment_date || '').slice(0, 10);
                 return appDate === today &&
                     ['confirmed', 'completed'].includes(appointment.status);
             })
@@ -196,7 +162,6 @@ export function updateTodayRevenue() {
                 const price = Number(appointment.price || appointment.service?.price || 0);
                 return total + (Number.isFinite(price) ? price : 0);
             }, 0);
-
         todayRevenue.textContent = formatCurrency(totalRevenue);
         return totalRevenue;
     } catch (error) {
@@ -206,17 +171,19 @@ export function updateTodayRevenue() {
     }
 }
 
-/**
- * Atualiza o contador de clientes
- */
 export async function updateClientsCount() {
     if (!totalClients) return;
-
     try {
-        const clientCount = appState.clients?.length || 0;
+        // Prioriza o total_clients vindo do dashboard/stats
+        let clientCount = appState.stats?.total_clients;
+
+        // Fallback: usa o array local se existir
+        if (clientCount === undefined) {
+            clientCount = appState.clients?.length || 0;
+        }
+
         totalClients.textContent = clientCount;
         return clientCount;
-
     } catch (error) {
         console.error('Erro ao atualizar contador de clientes:', error);
         totalClients.textContent = '0';
@@ -224,17 +191,12 @@ export async function updateClientsCount() {
     }
 }
 
-/**
- * Atualiza o contador de serviços ativos
- */
 export function updateActiveServicesCount() {
     if (!activeServices) return;
-
     try {
         const activeServicesCount = appState.services?.filter(s => s.is_active !== false).length || 0;
         activeServices.textContent = activeServicesCount;
         return activeServicesCount;
-
     } catch (error) {
         console.error('Erro ao atualizar contador de serviços:', error);
         activeServices.textContent = '0';
@@ -242,33 +204,24 @@ export function updateActiveServicesCount() {
     }
 }
 
-/**
- * Atualiza todos os contadores
- */
 export function updateAllCounts() {
     try {
         console.log('Atualizando todos os contadores...');
 
-        // Atualizar contador de agendamentos totais
         if (allAppointmentsCount && appState.appointments) {
-            const totalAppointments = appState.appointments.length;
-            allAppointmentsCount.textContent = totalAppointments;
+            allAppointmentsCount.textContent = appState.appointments.length;
         }
 
-        // Atualizar contador de serviços
         if (servicesCount && appState.services) {
-            const totalServices = appState.services.length;
-            servicesCount.textContent = totalServices;
+            servicesCount.textContent = appState.services.length;
         }
 
-        // Atualizar contador de clientes
-        if (clientsCount && appState.clients) {
-            const totalClients = appState.clients.length;
-            clientsCount.textContent = totalClients;
+        if (clientsCount) {
+            const total = appState.stats?.total_clients ?? appState.clients?.length ?? 0;
+            clientsCount.textContent = total;
         }
 
         console.log('Contadores atualizados com sucesso');
-
     } catch (error) {
         console.error('Erro ao atualizar contadores:', error);
     }
@@ -277,13 +230,8 @@ export function updateAllCounts() {
 // ================================
 // PRÓXIMOS AGENDAMENTOS
 // ================================
-
-/**
- * Atualiza a lista de próximos agendamentos no dashboard
- */
 export async function updateNextAppointments(appointments = appState.appointments || []) {
     if (!nextAppointmentsList) return;
-
     try {
         const today = getLocalDateString();
         const endDate = new Date();
@@ -295,10 +243,9 @@ export async function updateNextAppointments(appointments = appState.appointment
                 const appDate = String(
                     appointment.date || appointment.appointment_date || ''
                 ).slice(0, 10);
-
                 return appDate >= today &&
                     appDate <= lastDay &&
-                    !['cancelled', 'no_show', 'completed'].includes(appointment.status);
+                    !['cancelled', 'no_show'].includes(appointment.status);
             })
             .sort((a, b) => {
                 const dateA = `${a.date || a.appointment_date || ''} ${a.time || a.appointment_time || ''}`;
@@ -307,7 +254,6 @@ export async function updateNextAppointments(appointments = appState.appointment
             })
             .slice(0, 5);
 
-        // Renderizar lista
         if (upcomingApps.length === 0) {
             nextAppointmentsList.innerHTML = `
                 <div class="appointments-list-empty">
@@ -352,7 +298,6 @@ export async function updateNextAppointments(appointments = appState.appointment
                 </div>
             `;
         }).join('');
-
     } catch (error) {
         console.error('Erro ao atualizar próximos agendamentos:', error);
         nextAppointmentsList.innerHTML = `
@@ -367,32 +312,18 @@ export async function updateNextAppointments(appointments = appState.appointment
 // ================================
 // INFORMAÇÕES DO USUÁRIO
 // ================================
-
-/**
- * Atualiza o nome do usuário no dashboard
- */
 export function updateUserName() {
     if (!userName || !userGreeting || !userBusiness) return;
-
     try {
         const userData = appState.user || JSON.parse(localStorage.getItem('agendame_user') || '{}');
 
-        // Nome para saudação (primeiro nome)
-        const firstName = (userData.name || '').split(' ')[0] || 'Usuário';
-        if (userGreeting) {
-            userGreeting.textContent = firstName;
-        }
+        // CORREÇÃO: O backend manda 'username', não 'name'
+        const displayName = userData.username || userData.email?.split('@')[0] || 'Usuário';
+        const firstName = displayName.split(' ')[0];
 
-        // Nome completo
-        if (userName) {
-            userName.textContent = userData.name || userData.email || 'Usuário';
-        }
-
-        // Nome da empresa
-        if (userBusiness) {
-            userBusiness.textContent = userData.business_name || 'Agendame';
-        }
-
+        if (userGreeting) userGreeting.textContent = firstName;
+        if (userName) userName.textContent = displayName;
+        if (userBusiness) userBusiness.textContent = userData.business_name || 'Agendame';
     } catch (error) {
         console.error('Erro ao atualizar nome do usuário:', error);
         if (userGreeting) userGreeting.textContent = 'Usuário';
@@ -404,57 +335,32 @@ export function updateUserName() {
 // ================================
 // DASHBOARD COMPLETO
 // ================================
-
 /**
- * Atualiza todo o dashboard de uma vez
+ * Atualiza todo o dashboard de uma vez.
+ * IMPORTANTE: Esta função apenas renderiza o que está no appState.
+ * Quem popula o appState é o dashboard.js através de loadDashboardData().
  */
 export async function refreshDashboard() {
     setLoading(true);
-
     try {
+        console.log('🎨 Renderizando dashboard...');
+
+        // 1. Atualiza dados do usuário
         updateUserName();
 
-        const [appointmentsResult, upcomingResult] = await Promise.allSettled([
-            loadAppointments({}),
-            getUpcomingAppointmentsForDashboard(7)
-        ]);
-
-        if (appointmentsResult.status === 'fulfilled') {
-            const result = appointmentsResult.value;
-            const appointments = Array.isArray(result)
-                ? result
-                : result?.appointments;
-
-            if (Array.isArray(appointments)) {
-                appState.appointments = appointments;
-            }
-        } else {
-            console.error('Falha ao carregar indicadores:', appointmentsResult.reason);
+        // 2. Se o appState estiver vazio (ex: F5 direto na aba), avisa o dashboard.js
+        if (!appState.appointments && typeof window.loadDashboardData === 'function') {
+            console.log('⏳ appState vazio, disparando loadDashboardData()...');
+            await window.loadDashboardData();
         }
 
+        // 3. Renderiza os dados do appState
         updateTodayAppointmentsCount();
         updateTodayRevenue();
         await updateClientsCount();
         updateActiveServicesCount();
         updateAllCounts();
-
-        if (upcomingResult.status === 'fulfilled') {
-            const result = upcomingResult.value;
-            const upcoming = Array.isArray(result)
-                ? result
-                : result?.appointments || [];
-
-            await updateNextAppointments(upcoming);
-        } else {
-            console.error('Falha ao carregar próximos agendamentos:', upcomingResult.reason);
-            if (nextAppointmentsList) {
-                nextAppointmentsList.innerHTML = `
-                    <div class="appointments-list-error">
-                        <p>Não foi possível carregar os agendamentos.</p>
-                    </div>
-                `;
-            }
-        }
+        await updateNextAppointments();
 
         highlightUpdatedCards();
     } catch (error) {
@@ -484,17 +390,17 @@ function highlightUpdatedCards() {
 export function initDashboard() {
     console.log('🚀 Inicializando dashboard...');
 
-    // Verificar se está na aba dashboard
     const dashboardTab = document.getElementById('dashboardTab');
     if (!dashboardTab || !dashboardTab.classList.contains('active')) {
         return;
     }
 
-    // Configurar eventos
     setupDashboardEvents();
 
-    // Carregar dados iniciais
-    refreshDashboard();
+    // Pequeno delay para garantir que o auth.js já validou a sessão
+    setTimeout(() => {
+        refreshDashboard();
+    }, 300);
 
     console.log('✅ Dashboard inicializado');
 }
@@ -503,13 +409,11 @@ export function initDashboard() {
  * Configura eventos do dashboard
  */
 function setupDashboardEvents() {
-    // Botão de atualizar no dashboard
     const refreshBtn = document.querySelector('[onclick*="refreshData"]');
     if (refreshBtn) {
         refreshBtn.addEventListener('click', refreshDashboard);
     }
 
-    // Cards clicáveis
     document.querySelectorAll('.stat-card').forEach(card => {
         card.style.cursor = 'pointer';
         card.addEventListener('click', function() {
@@ -528,166 +432,60 @@ function setupDashboardEvents() {
 // ================================
 // ESTILOS DINÂMICOS
 // ================================
-
-/**
- * Adiciona estilos dinâmicos para o dashboard
- */
 function addDynamicStyles() {
     if (document.getElementById('dashboard-styles')) return;
 
     const style = document.createElement('style');
     style.id = 'dashboard-styles';
     style.textContent = `
-        /* Animações para atualização */
         @keyframes highlight {
-            0% {
-                transform: translateY(0);
-                box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            }
-            50% {
-                transform: translateY(-4px);
-                box-shadow: 0 6px 16px rgba(138, 43, 226, 0.2);
-            }
-            100% {
-                transform: translateY(0);
-                box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            }
+            0% { transform: translateY(0); box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+            50% { transform: translateY(-4px); box-shadow: 0 6px 16px rgba(138, 43, 226, 0.2); }
+            100% { transform: translateY(0); box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
         }
-
-        .stat-card.updated {
-            animation: highlight 0.6s ease;
-        }
-
-        /* Estilos para próximos agendamentos */
+        .stat-card.updated { animation: highlight 0.6s ease; }
         .appointment-item.upcoming-appointment {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 12px 16px;
-            border-radius: 8px;
-            background: #fff;
-            margin-bottom: 8px;
-            border: 1px solid #e5e7eb;
-            transition: all 0.2s ease;
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 12px 16px; border-radius: 8px; background: #fff;
+            margin-bottom: 8px; border: 1px solid #e5e7eb; transition: all 0.2s ease;
         }
-
         .appointment-item.upcoming-appointment:hover {
-            border-color: #8a2be2;
-            box-shadow: 0 2px 8px rgba(138, 43, 226, 0.1);
+            border-color: #8a2be2; box-shadow: 0 2px 8px rgba(138, 43, 226, 0.1);
         }
-
-        .appointment-info {
-            flex: 1;
-        }
-
-        .appointment-client {
-            margin-bottom: 4px;
-        }
-
-        .appointment-client strong {
-            font-weight: 600;
-            color: #1f2937;
-        }
-
-        .appointment-service {
-            font-size: 14px;
-            color: #6b7280;
-            margin-left: 8px;
-        }
-
-        .appointment-datetime {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 14px;
-            color: #4b5563;
-        }
-
-        .appointment-datetime i {
-            color: #8a2be2;
-        }
-
+        .appointment-info { flex: 1; }
+        .appointment-client { margin-bottom: 4px; }
+        .appointment-client strong { font-weight: 600; color: #1f2937; }
+        .appointment-service { font-size: 14px; color: #6b7280; margin-left: 8px; }
+        .appointment-datetime { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #4b5563; }
+        .appointment-datetime i { color: #8a2be2; }
         .appointment-status {
-            padding: 4px 12px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: 500;
-            text-transform: uppercase;
+            padding: 4px 12px; border-radius: 20px; font-size: 12px;
+            font-weight: 500; text-transform: uppercase;
         }
-
-        .status-scheduled {
-            background: #eff6ff;
-            color: #1d4ed8;
+        .status-scheduled { background: #eff6ff; color: #1d4ed8; }
+        .status-confirmed { background: #dcfce7; color: #166534; }
+        .status-completed { background: #f0f9ff; color: #0369a1; }
+        .status-cancelled { background: #fee2e2; color: #991b1b; }
+        .status-no-show { background: #fef3c7; color: #92400e; }
+        .appointments-list-empty, .appointments-list-error {
+            text-align: center; padding: 40px 20px; color: #6b7280;
         }
-
-        .status-confirmed {
-            background: #dcfce7;
-            color: #166534;
+        .appointments-list-empty i, .appointments-list-error i {
+            font-size: 48px; margin-bottom: 16px; display: block;
         }
-
-        .status-completed {
-            background: #f0f9ff;
-            color: #0369a1;
-        }
-
-        .status-cancelled {
-            background: #fee2e2;
-            color: #991b1b;
-        }
-
-        .status-no-show {
-            background: #fef3c7;
-            color: #92400e;
-        }
-
-        /* Estados vazios/erro */
-        .appointments-list-empty,
-        .appointments-list-error {
-            text-align: center;
-            padding: 40px 20px;
-            color: #6b7280;
-        }
-
-        .appointments-list-empty i,
-        .appointments-list-error i {
-            font-size: 48px;
-            margin-bottom: 16px;
-            display: block;
-        }
-
-        .appointments-list-empty i {
-            color: #d1d5db;
-        }
-
-        .appointments-list-error i {
-            color: #ef4444;
-        }
-
-        /* Estatísticas interativas */
-        .stat-card {
-            cursor: pointer;
-            transition: all 0.3s ease;
-        }
-
-        .stat-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
-        }
+        .appointments-list-empty i { color: #d1d5db; }
+        .appointments-list-error i { color: #ef4444; }
+        .stat-card { cursor: pointer; transition: all 0.3s ease; }
+        .stat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0,0,0,0.1); }
     `;
     document.head.appendChild(style);
 }
 
-// ================================
-// INICIALIZAÇÃO
-// ================================
-
-// Adicionar estilos quando o módulo for carregado
 addDynamicStyles();
 
 // ================================
 // EXPORTAÇÕES PARA ESCOPO GLOBAL
 // ================================
-
 window.refreshDashboard = refreshDashboard;
 window.initDashboard = initDashboard;
 window.updateTodayAppointmentsCount = updateTodayAppointmentsCount;

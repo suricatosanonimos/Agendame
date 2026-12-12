@@ -36,6 +36,7 @@ class TrialAccount(models.Model):
     )
 
     subscription_active = fields.BooleanField(default=True)
+    archived_at = fields.DatetimeField(null=True)
     subscription_start = fields.DatetimeField(null=True)
     subscription_end = fields.DatetimeField(null=True)
 

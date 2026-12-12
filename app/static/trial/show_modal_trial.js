@@ -1,10 +1,15 @@
-// show_modal_trial.js - Versão Silenciosa
+// show_modal_trial.js
 
 // Função responsável por fechar o modal
 function closeModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
         modal.classList.remove('show');
+        
+        // Se for o modal de trial, salva a data/hora em que ele foi fechado
+        if (modalId === 'trialUpgradeModal') {
+            localStorage.setItem('trial_modal_last_dismissed', Date.now().toString());
+        }
     }
 }
 
@@ -18,7 +23,6 @@ function showTrialUpgradeModal() {
 
 // Verificar se é conta trial e exibir banner
 function checkAndShowTrial() {
-    // Buscar dados do usuário
     let userData = null;
     let isTrialUser = false;
     let daysRemaining = 0;
@@ -29,27 +33,26 @@ function checkAndShowTrial() {
         if (storedUser) {
             userData = JSON.parse(storedUser);
             isTrialUser = userData.is_trial === true || userData.is_trial === 'true';
-            daysRemaining = userData.days_remaining || 0;
+            daysRemaining = parseInt(userData.days_remaining) || 0;
         }
     } catch (e) {
-        // Silencioso - não mostrar erro
+        // Silencioso
     }
 
-    // 2. Se não encontrou, tentar localStorage direto
+    // 2. Fallback se não encontrou
     if (!userData || Object.keys(userData).length === 0) {
         const isTrialFlag = localStorage.getItem('is_trial');
         const daysRemainingStr = localStorage.getItem('days_remaining');
 
         isTrialUser = isTrialFlag === 'true' || isTrialFlag === '1';
-        daysRemaining = daysRemainingStr ? parseInt(daysRemainingStr) : 0;
+        daysRemaining = daysRemainingStr ? parseInt(daysRemainingStr, 10) : 0;
     }
 
-    // 3. Verificar elementos HTML
     const trialBanner = document.getElementById('trialBanner');
     const trialDays = document.getElementById('trialDays');
 
     if (!trialBanner || !trialDays) {
-        return; // Elementos não existem
+        return;
     }
 
     // Mostrar/ocultar banner
@@ -57,20 +60,29 @@ function checkAndShowTrial() {
         trialBanner.style.display = 'block';
         trialDays.textContent = `${daysRemaining} dias restantes`;
 
-        // Se restam 3 dias ou menos, destacar
+        // Se restam 3 dias ou menos, destacar o banner
         if (daysRemaining <= 3) {
             trialBanner.style.background = 'linear-gradient(135deg, #f59e0b, #fbbf24)';
             trialBanner.style.color = '#000';
 
-            // Se for 0 ou negativo, mostrar modal de urgência
-            if (daysRemaining <= 0) {
-                setTimeout(() => {
-                    showUpgradeModal('Seu período de trial expirou! Faça upgrade para continuar usando.');
-                }, 1000);
-            } else if (daysRemaining <= 3) {
-                setTimeout(() => {
-                    showUpgradeModal(`Faltam apenas ${daysRemaining} dias para seu trial expirar!`);
-                }, 1500);
+            // --- LÓGICA DE PSICOLOGIA DE CONVERSÃO ---
+            // Verifica quando o modal foi fechado pela última vez
+            const lastDismissed = localStorage.getItem('trial_modal_last_dismissed');
+            const oneDayInMs = 24 * 60 * 60 * 1000;
+            const shouldShowModal = !lastDismissed || (Date.now() - parseInt(lastDismissed)) > oneDayInMs;
+
+            if (shouldShowModal) {
+                if (daysRemaining <= 0) {
+                    // Expirou: Bloqueio total
+                    setTimeout(() => {
+                        showUpgradeModal('Seu período de teste expirou! Faça o upgrade para manter seus agendamentos e clientes salvos.');
+                    }, 1000);
+                } else {
+                    // Faltam poucos dias: Foco no valor e no que ele perde
+                    setTimeout(() => {
+                        showUpgradeModal(`Faltam apenas ${daysRemaining} dias! Garanta o acesso contínuo à sua agenda e não perca o contato com seus clientes.`);
+                    }, 1500);
+                }
             }
         }
     } else {
@@ -85,23 +97,19 @@ function isTrial() {
 
 // Trocar entre tabs
 function switchTab(tabId) {
-    // Esconde todas as tabs
     document.querySelectorAll('.tab-content').forEach(tab => {
         tab.classList.remove('active');
     });
 
-    // Remove classe active de todos os botões
     document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.classList.remove('active');
     });
 
-    // Mostra a tab selecionada
     const selectedTab = document.getElementById(tabId);
     if (selectedTab) {
         selectedTab.classList.add('active');
     }
 
-    // Ativa o botão correspondente
     const activeBtn = document.querySelector(`[data-tab="${tabId}"]`);
     if (activeBtn) {
         activeBtn.classList.add('active');
@@ -110,10 +118,8 @@ function switchTab(tabId) {
 
 // Inicializar quando o DOM estiver carregado
 function initTrialSystem() {
-    // Verificar trial
     checkAndShowTrial();
 
-    // Configurar tabs
     const tabButtons = document.querySelectorAll('.tab-btn');
     if (tabButtons.length > 0) {
         tabButtons.forEach(tab => {
@@ -124,7 +130,6 @@ function initTrialSystem() {
         });
     }
 
-    // Configurar dropdown do usuário
     const dropdownToggle = document.querySelector('.dropdown-toggle');
     const dropdownMenu = document.querySelector('.dropdown-menu');
 
@@ -134,7 +139,6 @@ function initTrialSystem() {
             dropdownMenu.classList.toggle('show');
         });
 
-        // Fechar dropdown ao clicar fora
         document.addEventListener('click', function() {
             dropdownMenu.classList.remove('show');
         });
@@ -143,24 +147,21 @@ function initTrialSystem() {
 
 // Função auxiliar para atualizar dados do trial
 function updateTrialData(newData) {
-    // Atualizar localStorage
     let userData = JSON.parse(localStorage.getItem('agendame_user') || '{}');
-
-    // Mesclar novos dados
     userData = { ...userData, ...newData };
 
-    // Salvar no localStorage
     localStorage.setItem('agendame_user', JSON.stringify(userData));
 
-    // Atualizar valores individuais também (para compatibilidade)
     if (newData.hasOwnProperty('is_trial')) {
-        localStorage.setItem('is_trial', newData.is_trial);
+        localStorage.setItem('is_trial', String(newData.is_trial));
     }
     if (newData.hasOwnProperty('days_remaining')) {
-        localStorage.setItem('days_remaining', newData.days_remaining);
+        localStorage.setItem('days_remaining', String(newData.days_remaining));
     }
 
-    // Atualizar banner
+    // Ao atualizar os dados (ex: novo login), removemos o bloqueio para permitir o aviso proativo
+    localStorage.removeItem('trial_modal_last_dismissed');
+
     setTimeout(() => {
         checkAndShowTrial();
     }, 100);
@@ -175,7 +176,6 @@ function showUpgradeModal(message = null) {
         return;
     }
 
-    // Se houver mensagem customizada, atualizar
     if (message) {
         const messageElement = modal.querySelector('.modal-message');
         if (messageElement) {
@@ -183,7 +183,6 @@ function showUpgradeModal(message = null) {
         }
     }
 
-    // Abrir modal
     modal.classList.add('show');
 }
 
@@ -198,11 +197,9 @@ window.showUpgradeModal = showUpgradeModal;
 
 // Inicializar quando o DOM estiver carregado
 document.addEventListener('DOMContentLoaded', function() {
-    // Pequeno delay para garantir que outros scripts carregaram
     setTimeout(() => {
         initTrialSystem();
 
-        // Adicionar evento para banner de trial
         const closeBannerBtn = document.getElementById('closeTrialBanner');
         if (closeBannerBtn) {
             closeBannerBtn.addEventListener('click', function() {
@@ -213,28 +210,25 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        // Fechar modal ao clicar fora
         const modals = document.querySelectorAll('.modal');
         modals.forEach(modal => {
             modal.addEventListener('click', function(e) {
                 if (e.target === this) {
-                    this.classList.remove('show');
+                    closeModal(modal.id);
                 }
             });
         });
 
-        // Fechar modal com botão X
         const closeButtons = document.querySelectorAll('.modal .close');
         closeButtons.forEach(button => {
             button.addEventListener('click', function() {
                 const modal = this.closest('.modal');
                 if (modal) {
-                    modal.classList.remove('show');
+                    closeModal(modal.id);
                 }
             });
         });
 
-        // Forçar verificação após 1 segundo (para garantir)
         setTimeout(checkAndShowTrial, 1000);
 
     }, 100);
@@ -247,14 +241,12 @@ setInterval(() => {
 
 // Função para lidar com upgrade do trial
 window.handleTrialUpgrade = function() {
-    // Fechar modal
     closeModal('trialUpgradeModal');
 
-    // Aqui você implementaria a lógica de pagamento
-    // Por enquanto, apenas mostre uma mensagem
-    window.showAlert('Redirecionando para página de upgrade...', 'info');
+    if (window.showAlert) {
+        window.showAlert('Redirecionando para página de upgrade...', 'info');
+    }
 
-    // Simular redirecionamento
     setTimeout(() => {
         window.open('https://agendame.onrender.com/', '_blank');
     }, 1000);

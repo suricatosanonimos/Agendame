@@ -377,7 +377,7 @@ class Services:
                 detail='Serviço não encontrado',
             )
 
-        return {'status': 200}
+        return {'status': 'success', 'message': 'Serviço removido com sucesso'}
 
     async def upgrade_service(
         self, target_service_id: int, schemas: UpdateServices

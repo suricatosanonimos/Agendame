@@ -69,13 +69,14 @@ def get_database_config() -> Dict[str, Any]:
                     'models': [
                         'app.models.user',
                         'app.models.trial',
+                        'aerich.models',  # necessário para o aerich rastrear migrações
                         # futuros:
                         # 'app.models.client',
                         # 'app.models.service',
                         # 'app.models.appointment',
                     ],
                     'default_connection': 'default',
-                }
+                },
             },
             'use_tz': False,
             'timezone': 'UTC',

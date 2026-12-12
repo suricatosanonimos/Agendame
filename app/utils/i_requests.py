@@ -7,7 +7,8 @@ Se existir, a função [company_exist] deve retornar o objeto da empresa.
 Caso contrário, retorna None ou levanta uma exceção.
 """
 
-from typing import Optional
+import logging
+from typing import Optional, Union
 
 from tortoise.exceptions import DoesNotExist
 
@@ -15,7 +16,11 @@ from app.models.trial import TrialAccount
 from app.models.user import User
 
 
-async def company_exist(companyID: int) -> Optional[User]:
+# Instanciação do logger
+logger = logging.getLogger(__name__)
+
+
+async def company_exist(companyID: int) -> Optional[Union[User, TrialAccount]]:
     """
     Busca uma empresa pelo ID e retorna o objeto User correspondente.
 
@@ -46,10 +51,10 @@ async def company_exist(companyID: int) -> Optional[User]:
         company = await User.get_or_none(id=companyID)
         if company:
             return company  # Retorna o objeto User ou None
-        else:
-            # Buscar por usuario trial de 7 dias
-            company = await TrialAccount.get_or_none(id=companyID)
-            return company
+        
+        # Buscar por usuario trial de 7 dias
+        company_trial = await TrialAccount.get_or_none(id=companyID)
+        return company_trial
 
     except DoesNotExist:
         # Esta exceção só será levantada se usarmos User.get() ao invés de User.get_or_none()
@@ -60,5 +65,5 @@ async def company_exist(companyID: int) -> Optional[User]:
 
     except Exception as e:
         # Log de erro para debugging
-        print(f'Erro ao buscar empresa ID {companyID}: {str(e)}')
+        logger.error(f'Erro ao buscar company: {str(e)}')
         return None

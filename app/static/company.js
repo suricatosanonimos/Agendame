@@ -16,23 +16,19 @@ export const companyElements = {
 };
 
 // ================================
-// API HELPER
+// API HELPER (HttpOnly)
 // ================================
 async function apiFetch(url, options = {}) {
-    const token = localStorage.getItem('agendame_token') || appState.token;
-
     const headers = {
         'Content-Type': 'application/json',
+        'Accept': 'application/json',
         ...(options.headers || {})
     };
 
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-
     return fetch(url, {
         ...options,
-        headers
+        headers,
+        credentials: 'include'
     });
 }
 
@@ -44,79 +40,54 @@ export async function loadCompanyData() {
     setLoading(true);
 
     try {
-        // Carregar dados do usuário
+        // 1. Carregar dados do usuário (/auth/me) para pegar o slug
         const userResponse = await apiFetch('/auth/me');
-
-        if (!userResponse.ok) {
-            throw new Error('Falha ao carregar dados do usuário');
+        if (!userResponse.ok) throw new Error('Falha ao carregar dados do usuário');
+        
+        const userData = await userResponse.json();
+        console.log('📋 Dados do /auth/me:', userData);
+        
+        // 2. Buscar os dados detalhados da empresa (/agendame/slug/info)
+        let detailedCompanyData = {};
+        if (userData.slug) {
+            const companyResponse = await apiFetch(`/agendame/${userData.slug}/info`);
+            if (companyResponse.ok) {
+                const data = await companyResponse.json();
+                detailedCompanyData = data.company || {};
+                console.log('🏢 Dados da empresa /info:', detailedCompanyData);
+            }
         }
 
-        const userData = await userResponse.json();
-        console.log('📋 Dados do usuário:', userData);
-
-        // Atualizar appState
-        appState.user = { ...appState.user, ...userData };
-
-        // Preparar dados da empresa
-        const companyData = {
-            name: userData.business_name || userData.name || '',
-            type: userData.business_type || userData.type || '',
-            phone: userData.phone || '',
-            whatsapp: userData.whatsapp || userData.phone || '',
-            slug: userData.business_slug || userData.slug || userData.slog || '',
-            url: (userData.business_slug || userData.slug) ?
-                `${window.location.origin}/agendame/${userData.business_slug || userData.slug}` :
-                'URL não configurada'
+        // 3. Monta o objeto final mapeando os campos corretos
+        const finalCompanyData = {
+            name: detailedCompanyData.name || userData.business_name || '',
+            type: detailedCompanyData.type || '', 
+            phone: detailedCompanyData.phone || '',
+            whatsapp: detailedCompanyData.whatsapp || '',
+            slug: detailedCompanyData.slug || userData.slug || '',
+            url: detailedCompanyData.url_default 
+                ? `${window.location.origin}${detailedCompanyData.url_default}` 
+                : (userData.slug ? `${window.location.origin}/agendame/${userData.slug}` : 'URL não configurada')
         };
 
-        // Atualizar appState.company
-        appState.company = companyData;
+        appState.company = finalCompanyData;
 
-        // Atualizar localStorage para consistência
-        localStorage.setItem('agendame_user', JSON.stringify({
-            ...JSON.parse(localStorage.getItem('agendame_user') || '{}'),
-            ...userData
-        }));
-
-        localStorage.setItem('agendame_company', JSON.stringify(companyData));
-
-        // Atualizar UI
+        // 4. Preencher os inputs da tela AGORA
         updateCompanyUI();
-
-        // Atualizar cabeçalho com nome da empresa
         updateHeaderInfo(userData);
 
-        console.log('✅ Dados da empresa carregados:', companyData);
+        console.log('✅ Dados da empresa preenchidos com sucesso.');
 
     } catch (error) {
         console.error('🚨 Erro ao carregar dados da empresa:', error);
-
-        // Fallback: tentar carregar do localStorage
-        try {
-            const storedUser = JSON.parse(localStorage.getItem('agendame_user') || '{}');
-            const storedCompany = JSON.parse(localStorage.getItem('agendame_company') || '{}');
-
-            if (storedUser.business_name || storedCompany.name) {
-                appState.user = { ...appState.user, ...storedUser };
-                appState.company = { ...appState.company, ...storedCompany };
-                updateCompanyUI();
-                updateHeaderInfo(storedUser);
-                console.log('📂 Dados carregados do localStorage');
-            } else {
-                showAlert('⚠️ Não foi possível carregar os dados da empresa', 'warning');
-            }
-        } catch (localError) {
-            console.error('Erro ao carregar do localStorage:', localError);
-            showAlert('❌ Erro ao carregar dados da empresa', 'error');
-        }
-
+        showAlert('❌ Erro ao carregar dados da empresa', 'error');
     } finally {
         setLoading(false);
     }
 }
 
 // ================================
-// ATUALIZAR UI DA EMPRESA
+// ATUALIZAR UI DA EMPRESA (INPUTS)
 // ================================
 function updateCompanyUI() {
     console.log('🎨 Atualizando UI da empresa...');
@@ -124,6 +95,7 @@ function updateCompanyUI() {
     const { name, type, phone, whatsapp, slug, url } = companyElements;
     const company = appState.company || {};
 
+    // Preenche os inputs com os dados da empresa
     if (name) name.value = company.name || '';
     if (type) type.value = company.type || '';
     if (phone) phone.value = company.phone || '';
@@ -157,7 +129,7 @@ function updateHeaderInfo(userData) {
     const userCompanyType = document.getElementById('companyType');
 
     if (userName) {
-        userName.textContent = userData.name || userData.email || 'Usuário';
+        userName.textContent = userData.username || userData.email || 'Usuário';
     }
 
     if (userBusiness) {
@@ -165,8 +137,8 @@ function updateHeaderInfo(userData) {
     }
 
     if (userGreeting) {
-        const firstName = (userData.name || '').split(' ')[0] || 'Usuário';
-        userGreeting.textContent = firstName;
+        const displayName = userData.username || userData.email?.split('@')[0] || 'Usuário';
+        userGreeting.textContent = displayName;
     }
 
     if (userCompanyType) {
@@ -184,12 +156,10 @@ export async function saveCompanyData() {
     try {
         const { name, type, phone, whatsapp } = companyElements;
 
-        // Validar campos obrigatórios
         if (!name?.value?.trim()) {
             throw new Error('O nome da empresa é obrigatório');
         }
 
-        // Preparar payload
         const payload = {
             business_name: name.value.trim(),
             business_type: type?.value?.trim() || '',
@@ -199,7 +169,6 @@ export async function saveCompanyData() {
 
         console.log('📤 Enviando payload:', payload);
 
-        // Atualizar via API
         const response = await apiFetch('/auth/update', {
             method: 'PUT',
             body: JSON.stringify(payload)
@@ -213,35 +182,34 @@ export async function saveCompanyData() {
         const result = await response.json();
         console.log('📥 Resposta da API:', result);
 
-        // Atualizar appState
         if (result.user) {
+            // Atualiza o appState
             appState.user = { ...appState.user, ...result.user };
             appState.company = {
-                name: result.user.business_name || result.user.name || '',
-                type: result.user.business_type || result.user.type || '',
+                name: result.user.business_name || '',
+                type: result.user.business_type || '',
                 phone: result.user.phone || '',
-                whatsapp: result.user.whatsapp || result.user.phone || '',
-                slug: result.user.business_slug || result.user.slug || '',
-                url: (result.user.business_slug || result.user.slug) ?
-                    `${window.location.origin}/agendame/${result.user.business_slug || result.user.slug}` :
+                whatsapp: result.user.whatsapp || '',
+                slug: result.user.business_slug || appState.company?.slug || '',
+                url: (result.user.business_slug || appState.company?.slug) ? 
+                    `${window.location.origin}/agendame/${result.user.business_slug || appState.company.slug}` : 
                     'URL não configurada'
             };
 
-            // Atualizar localStorage
+            // Atualiza o localStorage
             localStorage.setItem('agendame_user', JSON.stringify({
                 ...JSON.parse(localStorage.getItem('agendame_user') || '{}'),
                 ...result.user
             }));
-
             localStorage.setItem('agendame_company', JSON.stringify(appState.company));
 
-            // Atualizar UI
+            // Atualiza a interface
             updateCompanyUI();
             updateHeaderInfo(result.user);
 
             showAlert('✅ Dados da empresa salvos com sucesso!', 'success');
 
-            // Atualizar dados gerais do sistema
+            // Atualiza o dashboard
             if (window.refreshData) {
                 window.refreshData();
             }
@@ -284,7 +252,6 @@ export function copyCompanyURL() {
     navigator.clipboard.writeText(urlToCopy).then(() => {
         showAlert('✅ URL copiada para a área de transferência!', 'success');
 
-        // Feedback visual
         const copyBtn = document.querySelector('#companyTab .btn-outline');
         if (copyBtn) {
             const originalText = copyBtn.innerHTML;
@@ -310,25 +277,29 @@ export function copyCompanyURL() {
 export function initCompanyTab() {
     console.log('🏢 Inicializando aba Empresa...');
 
-    // Configurar evento de salvar
+    // Se os elementos não existirem, não faz nada
+    if (!companyElements.name) {
+        console.warn('⚠️ Elementos da aba empresa não encontrados no DOM.');
+        return;
+    }
+
+    // Configura o botão de salvar
     const saveButton = document.querySelector('#companyTab .form-actions .btn-primary');
     if (saveButton) {
+        // Remove listeners antigos para não duplicar
+        saveButton.removeEventListener('click', saveCompanyData);
         saveButton.addEventListener('click', saveCompanyData);
-        console.log('✅ Botão de salvar configurado');
-    } else {
-        console.warn('⚠️ Botão de salvar não encontrado');
     }
 
-    // Configurar botão de copiar URL
+    // Configura o botão de copiar
     const copyButton = document.querySelector('#companyTab .btn-outline');
     if (copyButton) {
+        copyButton.removeEventListener('click', copyCompanyURL);
         copyButton.addEventListener('click', copyCompanyURL);
-        console.log('✅ Botão de copiar URL configurado');
     }
 
-    // Atualizar campos em tempo real
+    // Efeito de "edição" nos inputs
     const { name, type, phone, whatsapp } = companyElements;
-
     [name, type, phone, whatsapp].forEach(input => {
         if (input) {
             input.addEventListener('input', function() {
@@ -339,11 +310,6 @@ export function initCompanyTab() {
             });
         }
     });
-
-    // Carregar dados se a aba já estiver ativa
-    if (document.getElementById('companyTab')?.classList.contains('active')) {
-        loadCompanyData();
-    }
 
     console.log('✅ Aba Empresa inicializada');
 }

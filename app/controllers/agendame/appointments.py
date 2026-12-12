@@ -10,17 +10,21 @@ from tortoise.expressions import Q
 from app.controllers.agendame.services import Services
 from app.controllers.company.company_data import MyCompany
 from app.models.trial import TrialAccount
-from app.models.user import (Appointment, BusinessSettings, Client, Service,
-                             User)
+from app.models.user import (
+    Appointment,
+    BusinessSettings,
+    Client,
+    Service,
+    User,
+)
 
 logger = logging.getLogger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # Constantes
 # ---------------------------------------------------------------------------
 
-# Dias da semana na mesma ordem de `date.weekday()` (0 = segunda-feira) e com
-# as mesmas chaves usadas no JSON `business_hours` de User e TrialAccount.
 WEEKDAYS = (
     'monday',
     'tuesday',
@@ -31,7 +35,6 @@ WEEKDAYS = (
     'sunday',
 )
 
-# Horário padrão (igual ao default dos models). Usado como fallback.
 DEFAULT_BUSINESS_HOURS: Dict[str, Dict[str, Optional[str]]] = {
     'monday': {'open': '09:00', 'close': '18:00'},
     'tuesday': {'open': '09:00', 'close': '18:00'},
@@ -42,7 +45,6 @@ DEFAULT_BUSINESS_HOURS: Dict[str, Dict[str, Optional[str]]] = {
     'sunday': {'open': None, 'close': None},
 }
 
-# Configurações padrão usadas quando a empresa não tem BusinessSettings.
 DEFAULT_BUSINESS_SETTINGS = {
     'time_slot_duration': 60,
     'max_daily_appointments': 20,
@@ -50,7 +52,6 @@ DEFAULT_BUSINESS_SETTINGS = {
     'max_booking_days': 30,
 }
 
-# Status que ocupam um horário na agenda.
 ACTIVE_STATUSES = ['scheduled', 'confirmed']
 
 
@@ -83,10 +84,6 @@ class Appointments:
 
     # -----------------------------------------------------------------------
     # Helpers de "dono" (User x TrialAccount)
-    #
-    # User e TrialAccount têm tabelas (e IDs) separadas. Por isso toda consulta
-    # deve filtrar pelo tipo correto (user_id OU trial_account_id), senão o ID 5
-    # de um trial pode "enxergar" dados do User de ID 5.
     # -----------------------------------------------------------------------
 
     @staticmethod
@@ -94,9 +91,9 @@ class Appointments:
         """
         Filtro de dono para consultas.
 
-        - is_trial=True  -> trial_account_id = company_id
+        - is_trial=True -> trial_account_id = company_id
         - is_trial=False -> user_id = company_id
-        - is_trial=None  -> comportamento legado (user_id OU trial_account_id),
+        - is_trial=None -> comportamento legado (user_id OU trial_account_id),
           mantido apenas para chamadas antigas que não informam o tipo.
         """
         if is_trial is None:
@@ -170,7 +167,6 @@ class Appointments:
             company = await MyCompany.create(company_id=self.target_company_id)
             return company, is_trial
 
-        # Nenhum identificador informado
         raise _not_found('Empresa não encontrada')
 
     # -----------------------------------------------------------------------
@@ -228,6 +224,7 @@ class Appointments:
         for day, hours in business_hours.items():
             if day not in WEEKDAYS:
                 raise _bad_request(f'Dia da semana inválido: {day}')
+
             if not isinstance(hours, dict):
                 raise _bad_request(
                     f"Formato inválido para '{day}'. Use "
@@ -237,7 +234,6 @@ class Appointments:
             open_time = hours.get('open')
             close_time = hours.get('close')
 
-            # Dia fechado
             if not open_time and not close_time:
                 validated[day] = {'open': None, 'close': None}
                 continue
@@ -279,10 +275,10 @@ class Appointments:
         vir do usuário autenticado (nunca de um parâmetro da requisição).
 
         Exemplo de entrada:
-            {
-                'monday': {'open': '08:00', 'close': '19:00'},
-                'sunday': {'open': None, 'close': None},  # fechado
-            }
+        {
+            'monday': {'open': '08:00', 'close': '19:00'},
+            'sunday': {'open': None, 'close': None},  # fechado
+        }
 
         Agendamentos já criados não são alterados por esta mudança.
         """
@@ -337,8 +333,6 @@ class Appointments:
 
         step = timedelta(minutes=slot_duration)
 
-        # Comparação com datetime completo evita erro quando "agora + horas"
-        # passa da meia-noite.
         min_datetime = None
         if target_date == date.today():
             min_datetime = datetime.now() + timedelta(hours=min_booking_hours)
@@ -366,8 +360,6 @@ class Appointments:
         Remove dos slots os horários já ocupados.
 
         Retorna lista vazia se o limite diário de agendamentos foi atingido.
-        (`service_duration` é mantido na assinatura por compatibilidade, mas
-        ainda não é usado no cálculo.)
         """
         if len(booked_slots) >= max_daily:
             return []
@@ -420,32 +412,27 @@ class Appointments:
         if not service:
             raise _not_found('Serviço não encontrado')
 
-        # NÃO PERMITIR AGENDAMENTO EM DATAS PASSADAS, MESMO QUE O HORÁRIO ESTEJA ABERTO.
         if target_date < date.today():
-             return {
+            return {
                 'date': target_date.isoformat(),
                 'service': service.name,
                 'available_times': [],
                 'message': 'Não é possível agendar em datas passadas',
             }
 
-        
-
         settings = await self._get_business_settings(company_id, is_trial)
         business_hours = await self._get_business_hours(company_id, is_trial)
 
-        # Nome do dia em inglês, igual às chaves do JSON de horários
         day_name = WEEKDAYS[target_date.weekday()]
         day_hours = business_hours.get(day_name) or {}
 
         if not day_hours.get('open'):
-        
             return {
-                    'date': target_date.isoformat(),
-                    'service': service.name,
-                    'available_times': [],
-                    'message': 'Empresa não funciona neste dia',
-                }
+                'date': target_date.isoformat(),
+                'service': service.name,
+                'available_times': [],
+                'message': 'Empresa não funciona neste dia',
+            }
 
         min_booking_hours = settings.get('min_booking_hours', 1)
 
@@ -590,7 +577,11 @@ class Appointments:
                     'time': appointment_time,
                     'confirmation_code': f'AGD{appointment.id:06d}',
                 },
-                'message': f"✅ Agendamento confirmado! Seu horário para {service.name} está marcado para {appointment_date.strftime('%d/%m/%Y')} às {appointment_time}.",
+                'message': (
+                    f"✅ Agendamento confirmado! Seu horário para {service.name} "
+                    f"está marcado para "
+                    f"{appointment_date.strftime('%d/%m/%Y')} às {appointment_time}."
+                ),
             },
         }
 
@@ -691,7 +682,7 @@ class Appointments:
         is_trial: bool,
         appointment_id: int,
         client_id: int,
-        schema,
+        schema: dict,
         fallback_name: str,
     ) -> None:
         """
@@ -701,21 +692,25 @@ class Appointments:
         (atualizando o nome, se informado) ou cria um novo cliente.
         """
         client = await Client.filter(id=client_id).first()
-        if not client or client.phone == schema.client_phone:
+
+        new_phone = schema.get('client_phone')
+        new_name = schema.get('client_name')
+
+        if not client or client.phone == new_phone:
             return
 
         new_client = await Client.filter(
-            self._owner_q(company_id, is_trial), phone=schema.client_phone
+            self._owner_q(company_id, is_trial), phone=new_phone
         ).first()
 
         if new_client:
-            if schema.client_name:
-                new_client.full_name = schema.client_name
+            if new_name:
+                new_client.full_name = new_name
                 await new_client.save()
         else:
             new_client = await Client.create(
-                full_name=schema.client_name or fallback_name,
-                phone=schema.client_phone,
+                full_name=new_name or fallback_name,
+                phone=new_phone,
                 total_appointments=1,
                 is_active=True,
                 **self._owner_data(company_id, is_trial),
@@ -725,7 +720,7 @@ class Appointments:
             client_id=new_client.id
         )
 
-    async def update_one_appointments(self, target_appointment: int, schema):
+    async def update_one_appointments(self, target_appointment: int, schema: dict):
         """Atualiza as informações de um agendamento já cadastrado."""
         company, is_trial = await self._get_company()
         company_id = company.company_id()
@@ -739,8 +734,9 @@ class Appointments:
             raise _not_found('Agendamento não encontrado')
 
         try:
-            # Campos simples: só entram na atualização se foram enviados
             update_data = {}
+
+            # Campos simples: só entram na atualização se foram enviados
             for field_name in (
                 'client_name',
                 'client_phone',
@@ -749,38 +745,44 @@ class Appointments:
                 'status',
                 'notes',
             ):
-                value = getattr(schema, field_name)
-                if value is not None:
-                    update_data[field_name] = value
+                if field_name in schema:
+                    update_data[field_name] = schema[field_name]
 
             # Troca de serviço: valida o serviço e atualiza o preço
-            if schema.service_id is not None:
+            if 'service_id' in schema and schema['service_id'] is not None:
                 service = await Service.filter(
-                    owner_q, id=schema.service_id, is_active=True
+                    owner_q, id=schema['service_id'], is_active=True
                 ).first()
+
                 if not service:
                     raise _bad_request('Serviço não encontrado ou indisponível')
-                update_data['service_id'] = schema.service_id
+
+                update_data['service_id'] = schema['service_id']
                 update_data['price'] = service.price
 
             # Preço informado manualmente tem prioridade sobre o do serviço
-            if schema.price is not None:
+            if 'price' in schema and schema['price'] is not None:
                 try:
-                    update_data['price'] = Decimal(str(schema.price))
+                    update_data['price'] = Decimal(str(schema['price']))
                 except (InvalidOperation, ValueError):
                     raise _bad_request('Formato inválido para preço')
 
             # Se data/hora mudou, garante que o horário não está ocupado
-            if schema.appointment_date or schema.appointment_time:
+            if 'appointment_date' in schema or 'appointment_time' in schema:
                 existing = await (
                     Appointment.filter(
                         owner_q,
-                        appointment_date=schema.appointment_date
-                        or search_appointment.appointment_date,
-                        appointment_time=schema.appointment_time
-                        or search_appointment.appointment_time,
-                        service_id=schema.service_id
-                        or search_appointment.service_id,
+                        appointment_date=schema.get(
+                            'appointment_date',
+                            search_appointment.appointment_date,
+                        ),
+                        appointment_time=schema.get(
+                            'appointment_time',
+                            search_appointment.appointment_time,
+                        ),
+                        service_id=schema.get(
+                            'service_id', search_appointment.service_id
+                        ),
                         status__in=ACTIVE_STATUSES,
                     )
                     .exclude(id=target_appointment)
@@ -795,9 +797,11 @@ class Appointments:
             # `updated_at` precisa ser preenchido à mão: o auto_now do Tortoise
             # não é aplicado em update() feito direto pelo queryset.
             update_data['updated_at'] = datetime.utcnow()
-            await Appointment.filter(id=target_appointment).update(
-                **update_data
-            )
+
+            if update_data:
+                await Appointment.filter(id=target_appointment).update(
+                    **update_data
+                )
 
             updated_appointment = (
                 await Appointment.filter(id=target_appointment)
@@ -806,10 +810,7 @@ class Appointments:
             )
 
             # Telefone alterado: reassocia o agendamento ao cliente correto
-            if (
-                schema.client_phone is not None
-                and updated_appointment.client_id
-            ):
+            if 'client_phone' in schema and updated_appointment.client_id:
                 await self._relink_client_by_phone(
                     company_id,
                     is_trial,
@@ -845,8 +846,6 @@ class Appointments:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f'Erro ao atualizar agendamento: {str(e)}',
             )
-
-
 
     async def delete_one_appointment(
         self, target_appointment: int

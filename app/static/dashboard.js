@@ -14,6 +14,15 @@ import {
 import { loadServices } from './services.js';
 import { formatDate, setLoading, showAlert } from './utils.js';
 
+// Helper para tratar sessão expirada (401)
+function handleUnauthorized(response) {
+    if (response.status === 401) {
+        window.location.href = '/login?error=Sessão expirada. Faça login novamente.';
+        return true;
+    }
+    return false;
+}
+
 // Carregar dados do dashboard
 export async function loadDashboardData() {
     setLoading(true);
@@ -21,27 +30,29 @@ export async function loadDashboardData() {
     try {
         console.log('Carregando dados do dashboard...');
 
-        // Carregar estatísticas via API dedicada
-        await loadDashboardStats();
+        // 1. Carregar estatísticas principais via API dedicada
+        const statsLoaded = await loadDashboardStats();
 
-        // Se não temos o slug, tentar obtê-lo
+        // 2. Se não temos o slug, tentar obtê-lo
         if (!appState.companySlug && appState.user) {
             await getCompanySlug();
         }
 
-        // Carregar dados da empresa se tivermos slug
+        // 3. Carregar dados da empresa se tivermos slug
         if (appState.companySlug) {
             await loadCompanyDashboardData();
         }
 
-        // Carregar dados administrativos adicionais
+        // 4. Carregar dados administrativos adicionais
         await loadAdminDashboardData();
 
-        // Atualizar estatísticas
+        // 5. Atualizar estatísticas (fallback caso a API principal tenha falhado)
         updateDashboardStats();
 
-        // Carregar próximos agendamentos
-        await loadUpcomingAppointments();
+        // 6. Se a API principal falhou, tenta carregar os agendamentos manualmente
+        if (!statsLoaded) {
+            await loadUpcomingAppointments();
+        }
 
     } catch (error) {
         console.error('Erro ao carregar dashboard:', error);
@@ -59,6 +70,8 @@ async function loadDashboardStats() {
             credentials: 'include',
         });
 
+        if (handleUnauthorized(response)) return false;
+
         if (response.ok) {
             const data = await response.json();
 
@@ -70,7 +83,7 @@ async function loadDashboardStats() {
                 activeServices.textContent = data.stats.total_services || 0;
             }
 
-            // Armazenar próximos agendamentos
+            // Armazenar e renderizar próximos agendamentos
             if (data.upcoming_appointments) {
                 appState.upcomingAppointments = data.upcoming_appointments;
                 nextAppointmentsCount.textContent = data.upcoming_appointments.length;
@@ -99,6 +112,8 @@ async function loadCompanyDashboardData() {
             credentials: 'include',
         });
 
+        if (handleUnauthorized(companyResponse)) return;
+
         if (companyResponse.ok) {
             const companyData = await companyResponse.json();
             appState.companyInfo = companyData.company;
@@ -120,6 +135,8 @@ async function loadAdminDashboardData() {
             credentials: 'include',
         });
 
+        if (handleUnauthorized(servicesResponse)) return;
+
         if (servicesResponse.ok) {
             const servicesData = await servicesResponse.json();
             appState.services = servicesData || [];
@@ -128,32 +145,23 @@ async function loadAdminDashboardData() {
             console.log('Falha ao carregar serviços:', servicesResponse.status);
         }
 
-        // Carregar agendamentos de hoje
-        const today = new Date().toISOString().split('T')[0];
+        // Carregar agendamentos de hoje (usando data local, não UTC)
+        const today = new Date().toLocaleDateString('sv-SE');
         await loadAppointments(today, true);
 
-        // Carregar clientes (somente para contagem)
-        const clientsResponse = await fetch(`${API_BASE_URL}clients?limit=1`, {
-            credentials: 'include',
-        });
-
-        if (clientsResponse.ok) {
-            const clientsData = await clientsResponse.json();
-            appState.clients = clientsData.clients || [];
-            console.log('Clientes carregados:', appState.clients.length);
-        } else {
-            console.log('Falha ao carregar clientes:', clientsResponse.status);
-        }
+        // NOTA: A chamada `clients?limit=1` foi removida daqui pois corrompia
+        // o appState.clients com apenas 1 item, quebrando a contagem fallback.
+        // O total de clientes deve vir exclusivamente de `dashboard/stats`.
 
     } catch (error) {
         console.error('Erro ao carregar dados administrativos:', error);
     }
 }
 
-// Carregar próximos agendamentos
+// Carregar próximos agendamentos (Fallback)
 async function loadUpcomingAppointments() {
     try {
-        const today = new Date().toISOString().split('T')[0];
+        const today = new Date().toLocaleDateString('sv-SE');
 
         const response = await fetch(`${API_BASE_URL}agendame/appointments?start_date=${today}`, {
             method: 'GET',
@@ -162,6 +170,8 @@ async function loadUpcomingAppointments() {
             },
             credentials: 'include',
         });
+
+        if (handleUnauthorized(response)) return;
 
         if (response.ok) {
             const data = await response.json();
@@ -202,7 +212,7 @@ function renderUpcomingAppointments(appointments) {
     nextAppointmentsList.innerHTML = appointments.map(app => {
         const price = parseFloat(app.price) || 0;
         const date = app.date ? formatDate(app.date) :
-                    (app.appointment_date ? formatDate(app.appointment_date) : '');
+            (app.appointment_date ? formatDate(app.appointment_date) : '');
         const time = app.appointment_time || app.time || '';
         const clientName = app.client?.name || app.client_name || 'Cliente';
         const serviceName = app.service?.name || app.service_name || 'Serviço';
@@ -210,9 +220,9 @@ function renderUpcomingAppointments(appointments) {
 
         // Status em português
         const statusText = app.status === 'scheduled' ? 'Agendado' :
-                          app.status === 'confirmed' ? 'Confirmado' :
-                          app.status === 'completed' ? 'Concluído' :
-                          app.status === 'cancelled' ? 'Cancelado' : 'Agendado';
+            app.status === 'confirmed' ? 'Confirmado' :
+            app.status === 'completed' ? 'Concluído' :
+            app.status === 'cancelled' ? 'Cancelado' : 'Agendado';
 
         const statusClass = `status-${app.status || 'scheduled'}`;
 
@@ -225,8 +235,8 @@ function renderUpcomingAppointments(appointments) {
                 <div class="client-status ${statusClass}">${statusText}</div>
                 <div class="client-actions">
                     <button class="action-btn action-whatsapp"
-                            onclick="sendWhatsAppReminder(${app.id}, '${clientPhone}')"
-                            title="Enviar lembrete pelo WhatsApp">
+                        onclick="sendWhatsAppReminder(${app.id}, '${clientPhone}')"
+                        title="Enviar lembrete pelo WhatsApp">
                         <i class="fab fa-whatsapp"></i>
                     </button>
                 </div>
@@ -252,9 +262,8 @@ export function updateDashboardStats() {
         }
     }
 
-    if (appState.clients && appState.clients.length > 0 && totalClients.textContent === '0') {
-        totalClients.textContent = appState.clients.length;
-    }
+    // Nota: Removida a atualização de `totalClients` por fallback pois
+    // appState.clients não possui mais o limite de 1, o que causava erro.
 
     if (appState.services && appState.services.length > 0 && activeServices.textContent === '0') {
         const activeServicesCount = appState.services.filter(s => s.is_active !== false).length;
@@ -265,6 +274,7 @@ export function updateDashboardStats() {
 // Obter estatísticas resumidas
 export function getDashboardStats() {
     const todayRevenueText = todayRevenue.textContent.replace('R$ ', '').replace(',', '.');
+
     return {
         todayRevenue: parseFloat(todayRevenueText) || 0,
         todayAppointments: parseInt(todayAppointmentsEl.textContent || 0),
@@ -277,10 +287,12 @@ export function getDashboardStats() {
 // Verificar se há novos agendamentos
 export async function checkForNewAppointments() {
     try {
-        const today = new Date().toISOString().split('T')[0];
+        const today = new Date().toLocaleDateString('sv-SE');
         const response = await fetch(`${API_BASE_URL}agendame/appointments/today`, {
             credentials: 'include',
         });
+
+        if (handleUnauthorized(response)) return { hasNew: false, count: 0, message: null };
 
         if (response.ok) {
             const data = await response.json();

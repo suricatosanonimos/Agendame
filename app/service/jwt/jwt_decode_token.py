@@ -19,6 +19,7 @@ JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY')
 class TokenPayload(BaseModel):
     sub: str  # Agora obrigatório, pois será o user_id
     exp: Optional[int] = None
+    is_trial: bool = False
 
 
 class DecodeToken:
@@ -71,3 +72,10 @@ class DecodeToken:
         if self.data is None:
             raise RuntimeError('Dados do token não disponíveis.')
         return self.data.sub
+
+    @property
+    def is_trial(self) -> bool:
+        """Retorna se o token pertence a uma conta trial"""
+        if self.data is None:
+            raise RuntimeError('Dados do token não disponíveis.')
+        return self.data.is_trial

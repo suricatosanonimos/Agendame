@@ -1,14 +1,17 @@
 from datetime import date, timedelta
+
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.controllers.agendame.appointments import Appointments
-from app.schemas.agendame.appointments import (AppointmentCreatedResponse,
-                                               AppointmentsFilter,
-                                               AppointmentsListResponse,
-                                               CreateAppointmentInternal,
-                                               UpdateAppointmentSchema)
+from app.schemas.agendame.appointments import (
+    AppointmentCreatedResponse,
+    AppointmentsFilter,
+    AppointmentsListResponse,
+    CreateAppointmentInternal,
+    UpdateAppointmentSchema,
+)
 from app.service.jwt.depends import SystemUser, get_current_user
 
 router = APIRouter(tags=['Agendame - Agendamentos'])
@@ -22,16 +25,15 @@ VALID_STATUSES = (
     'no_show',
 )
 
+
 # ORDEM DAS ROTAS (importante no FastAPI):
 # as rotas com caminho fixo (/today, /upcoming, /available-times, /create ...)
-# precisam vir ANTES das rotas dinâmicas (/{appointment_id}). Se a dinâmica
-# vier primeiro, ela "captura" o caminho fixo e retorna erro 422.
+# precisam vir ANTES das rotas dinâmicas (/{appointment_id}).
 
 
 # ---------------------------------------------------------------------------
 # Listagens (painel da empresa)
 # ---------------------------------------------------------------------------
-
 
 @router.post('/agendame/appointments', response_model=AppointmentsListResponse)
 async def get_company_appointments(
@@ -45,21 +47,18 @@ async def get_company_appointments(
     try:
         appointments_domain = Appointments(target_company_id=current_user.id)
 
-        # Data e status são filtrados no banco
         appointments_list = await appointments_domain.get_company_appointments(
             start_date=filter_data.start_date,
             end_date=filter_data.end_date,
             status=filter_data.status,
         )
 
-        # Nome do cliente e serviço são filtrados aqui
         filtered_appointments = [
             apt
             for apt in appointments_list
             if (
                 not filter_data.client_name
-                or filter_data.client_name.lower()
-                in apt['client']['name'].lower()
+                or filter_data.client_name.lower() in apt['client']['name'].lower()
             )
             and (
                 not filter_data.service_id
@@ -67,7 +66,6 @@ async def get_company_appointments(
             )
         ]
 
-        # Paginação
         offset, limit = filter_data.offset, filter_data.limit
 
         return {
@@ -86,14 +84,10 @@ async def get_company_appointments(
         )
 
 
-@router.get(
-    '/agendame/appointments/today', response_model=AppointmentsListResponse
-)
+@router.get('/agendame/appointments/today', response_model=AppointmentsListResponse)
 async def get_today_appointments(
     current_user: SystemUser = Depends(get_current_user),
-    status_filter: Optional[str] = Query(
-        None, description='Filtrar por status'
-    ),
+    status_filter: Optional[str] = Query(None, description='Filtrar por status'),
 ) -> Dict[str, Any]:
     """
     Busca agendamentos de hoje da empresa.
@@ -136,7 +130,6 @@ async def get_upcoming_appointments(
         today = date.today()
         end_date = today + timedelta(days=days)
 
-        # O filtro de período já é feito na consulta
         appointments_list = await appointments_domain.get_company_appointments(
             start_date=today, end_date=end_date
         )
@@ -161,12 +154,9 @@ async def get_upcoming_appointments(
 # Disponibilidade e criação (painel da empresa)
 # ---------------------------------------------------------------------------
 
-
 @router.get('/agendame/appointments/available-times')
 async def get_available_times(
     service_id: int,
-    # O parâmetro da URL continua sendo `date` (alias); o nome interno evita
-    # sombrear o tipo `date` do Python.
     target_date: date = Query(
         ..., alias='date', description='Data para verificar disponibilidade'
     ),
@@ -191,9 +181,7 @@ async def get_available_times(
         )
 
 
-@router.post(
-    '/agendame/appointments/create', response_model=AppointmentCreatedResponse
-)
+@router.post('/agendame/appointments/create', response_model=AppointmentCreatedResponse)
 async def create_appointment_internal(
     appointment_data: CreateAppointmentInternal,
     current_user: SystemUser = Depends(get_current_user),
@@ -224,9 +212,7 @@ async def create_appointment_internal(
             'appointment_time': appointment_data.appointment_time,
             'price': confirmation['service']['price'],
             'status': 'scheduled',
-            'confirmation_code': confirmation['appointment'][
-                'confirmation_code'
-            ],
+            'confirmation_code': confirmation['appointment']['confirmation_code'],
             'message': confirmation['message'],
         }
 
@@ -242,7 +228,6 @@ async def create_appointment_internal(
 # ---------------------------------------------------------------------------
 # Rotas públicas (chat da empresa) - não exigem autenticação
 # ---------------------------------------------------------------------------
-
 
 @router.post('/agendame/appointments/public/create')
 async def create_public_appointment(
@@ -320,12 +305,9 @@ async def get_public_available_times(
 # Rotas por ID (sempre por último, por serem dinâmicas)
 # ---------------------------------------------------------------------------
 
-
 @router.put('/agendame/appointments/{appointment_id}/status')
 async def update_appointment_status(
     appointment_id: int,
-    # Na URL o parâmetro continua sendo `status` (alias). O nome interno evita
-    # sombrear o módulo `status` do FastAPI usado nos erros abaixo.
     status_value: str = Query(
         ..., alias='status', description='Novo status do agendamento'
     ),
@@ -344,10 +326,10 @@ async def update_appointment_status(
 
         appointments_domain = Appointments(target_company_id=current_user.id)
 
-        # Retorna 404 se o agendamento não existir ou não for da empresa
+        # Passamos um dict simples apenas com o status
         await appointments_domain.update_one_appointments(
             target_appointment=appointment_id,
-            schema=UpdateAppointmentSchema(status=status_value),
+            schema={'status': status_value}, 
         )
 
         return {
@@ -374,12 +356,18 @@ async def update_appointment(
 ) -> Dict[str, Any]:
     """
     Atualiza um agendamento existente.
+    Apenas os campos enviados no JSON serão atualizados no banco.
     """
     try:
         appointments_domain = Appointments(target_company_id=current_user.id)
 
+        # A MÁGICA ACONTECE AQUI:
+        # exclude_unset=True remove os campos que o usuário não mandou
+        payload = update_data.model_dump(exclude_unset=True)
+
         return await appointments_domain.update_one_appointments(
-            target_appointment=appointment_id, schema=update_data
+            target_appointment=appointment_id, 
+            schema=payload 
         )
 
     except HTTPException:
@@ -402,9 +390,8 @@ async def get_appointment_details(
     try:
         appointments_domain = Appointments(target_company_id=current_user.id)
 
-        appointments_list = (
-            await appointments_domain.get_company_appointments()
-        )
+        appointments_list = await appointments_domain.get_company_appointments()
+
         appointment = next(
             (apt for apt in appointments_list if apt['id'] == appointment_id),
             None,
