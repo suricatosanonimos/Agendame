@@ -1,6 +1,5 @@
 # /home/admin-lan/saas/Agendame/app/schemas/agendame_custormers.py
 import re
-from typing import Optional
 
 from pydantic import BaseModel, Field, validator
 
@@ -12,46 +11,44 @@ class AgendameService(BaseModel):
         ...,
         min_length=3,
         max_length=200,
-        description='Nome completo do cliente',
+        description="Nome completo do cliente",
     )
 
     phone: str = Field(
         ...,
         min_length=10,
         max_length=20,
-        description='Telefone do cliente (com DDD)',
+        description="Telefone do cliente (com DDD)",
     )
 
-    service_id: Optional[int] = Field(
-        None, description='ID do serviço desejado (opcional)'
+    service_id: int | None = Field(
+        None, description="ID do serviço desejado (opcional)"
     )
 
-    preferred_time: Optional[str] = Field(
-        None, description='Horário preferido no formato HH:MM (opcional)'
+    preferred_time: str | None = Field(
+        None, description="Horário preferido no formato HH:MM (opcional)"
     )
 
-    total_appointments: Optional[int] = Field(
-        0, description='Total de agendamentos anteriores (opcional)'
+    total_appointments: int | None = Field(
+        0, description="Total de agendamentos anteriores (opcional)"
     )
 
-    notes: Optional[str] = Field(
-        None, max_length=500, description='Observações adicionais (opcional)'
+    notes: str | None = Field(
+        None, max_length=500, description="Observações adicionais (opcional)"
     )
 
-    @validator('phone')
+    @validator("phone")
     def validate_phone(cls, v):
         """Valida e formata o número de telefone"""
         # Remove todos os caracteres não numéricos
-        digits = re.sub(r'\D', '', v)
+        digits = re.sub(r"\D", "", v)
 
         if len(digits) < 10 or len(digits) > 11:
-            raise ValueError(
-                'Telefone inválido. Deve ter 10 ou 11 dígitos (com DDD)'
-            )
+            raise ValueError("Telefone inválido. Deve ter 10 ou 11 dígitos (com DDD)")
 
         return digits
 
-    @validator('preferred_time')
+    @validator("preferred_time")
     def validate_time_format(cls, v):
         """Valida o formato do horário"""
         if v is None:
@@ -59,21 +56,21 @@ class AgendameService(BaseModel):
 
         import re
 
-        time_pattern = re.compile(r'^([01]?[0-9]|2[0-3]):[0-5][0-9]$')
+        time_pattern = re.compile(r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$")
 
         if not time_pattern.match(v):
-            raise ValueError('Horário inválido. Use o formato HH:MM (24h)')
+            raise ValueError("Horário inválido. Use o formato HH:MM (24h)")
 
         return v
 
     class Config:
         schema_extra = {
-            'example': {
-                'full_name': 'João da Silva',
-                'phone': '11999999999',
-                'service_id': 1,
-                'preferred_time': '14:00',
-                'total_appointments': 0,
-                'notes': 'Corte social',
+            "example": {
+                "full_name": "João da Silva",
+                "phone": "11999999999",
+                "service_id": 1,
+                "preferred_time": "14:00",
+                "total_appointments": 0,
+                "notes": "Corte social",
             }
         }

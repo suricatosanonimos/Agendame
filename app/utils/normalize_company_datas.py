@@ -12,7 +12,7 @@ def normalize_company_slug(slug: str) -> str:
         str: Slug normalizado (ex: 'barbeariadopaulo')
     """
     # Remove caracteres especiais e espaços
-    slug = re.sub(r'[^\w]', '', slug)
+    slug = re.sub(r"[^\w]", "", slug)
 
     # Converte para minúsculas
     return slug.lower()

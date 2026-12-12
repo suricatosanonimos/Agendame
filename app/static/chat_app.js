@@ -172,7 +172,7 @@ async function loadCompanyInfo() {
              window.location.href = '/404';
              return;
         }
-        
+
         console.error('Erro ao carregar empresa:', error);
         showErrorMessage(error.message || 'Empresa não encontrada. Verifique o link de agendamento.');
         throw error;

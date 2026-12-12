@@ -5,7 +5,7 @@ function closeModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
         modal.classList.remove('show');
-        
+
         // Se for o modal de trial, salva a data/hora em que ele foi fechado
         if (modalId === 'trialUpgradeModal') {
             localStorage.setItem('trial_modal_last_dismissed', Date.now().toString());

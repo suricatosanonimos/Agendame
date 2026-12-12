@@ -2,3 +2,19 @@
 tortoise_orm = "app.database.init_database.TORTOISE_ORM"
 location = "./migrations"
 src_folder = "./."
+
+[tool.ruff]
+# Mesma linha do Black para manter consistência
+line-length = 88
+# Versão alvo do Python (Ruff usa py313 como proxy para versões mais novas)
+target-version = "py313"
+
+[tool.ruff.lint]
+# Regras recomendadas: erros (E), warnings (W), imports (I), bugs (B), sintaxe moderna (UP)
+select = ["E", "F", "W", "I", "B", "UP"]
+# Ignora a regra de linha longa (E501), pois o formatador cuida disso
+ignore = ["E501", "B008"]
+
+[tool.ruff.format]
+# Usa aspas duplas (padrão do Black)
+quote-style = "double"

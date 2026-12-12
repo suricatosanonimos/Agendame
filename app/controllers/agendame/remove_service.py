@@ -13,7 +13,7 @@ async def remove_service(service_id: int, user_id: int):
     if not service:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Serviço não encontrado',
+            detail="Serviço não encontrado",
         )
 
     # Soft delete (boa prática)
@@ -21,6 +21,6 @@ async def remove_service(service_id: int, user_id: int):
     await service.save()
 
     return {
-        'status': 'success',
-        'message': 'Serviço removido com sucesso',
+        "status": "success",
+        "message": "Serviço removido com sucesso",
     }

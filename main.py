@@ -1,7 +1,6 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncGenerator, Optional
 
 import uvicorn
 from dotenv import load_dotenv
@@ -11,15 +10,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app.core.config import AuthMiddleware, templates, templates_config
+from app.core.config import AuthMiddleware, templates_config
 from app.database.init_database import (
     close_database,
     init_database,
     print_database_info,
 )
-from app.routes import router
 from app.routes.router import register_routes
-
 
 # ======================================================
 # BASE PATHS
@@ -32,7 +29,8 @@ static_dir = Path(templates_config.static_dir)
 # URL DINÂMICA (Codespaces / Local)
 # ======================================================
 
-def get_public_url(port: int = 8000, path: str = '') -> str:
+
+def get_public_url(port: int = 8000, path: str = "") -> str:
     """Constrói a URL pública dinamicamente (Codespaces ou local)."""
     codespace_name = os.getenv("CODESPACE_NAME")
     forwarding_domain = os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
@@ -49,6 +47,7 @@ def get_public_url(port: int = 8000, path: str = '') -> str:
 # LIFESPAN (STARTUP / SHUTDOWN)
 # ======================================================
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Gerencia o ciclo de vida da aplicação (startup/shutdown)"""
@@ -64,7 +63,7 @@ async def lifespan(app: FastAPI):
     # Database startup
     ok = await init_database()
     if not ok:
-        raise RuntimeError('Falha ao inicializar o banco de dados')
+        raise RuntimeError("Falha ao inicializar o banco de dados")
 
     print_database_info()
 
@@ -77,6 +76,7 @@ async def lifespan(app: FastAPI):
 # ======================================================
 # SERVER CLASS
 # ======================================================
+
 
 class Server:
     """
@@ -91,12 +91,12 @@ class Server:
 
     def __init__(self) -> None:
         self.app = FastAPI(
-            title='Agendame',
-            description='Sistema de agendamento para salões e serviços',
-            version='1.0.0',
+            title="Agendame",
+            description="Sistema de agendamento para salões e serviços",
+            version="1.0.0",
             lifespan=lifespan,
-            docs_url='/docs',
-            redoc_url='/redoc',
+            docs_url="/docs",
+            redoc_url="/redoc",
         )
 
         # Vincula o app ao url_for global do Jinja2.
@@ -125,9 +125,9 @@ class Server:
         """Configuração de arquivos estáticos"""
 
         if not static_dir.exists():
-            print(f'Aviso: Diretório static não encontrado: {static_dir}')
+            print(f"Aviso: Diretório static não encontrado: {static_dir}")
             static_dir.mkdir(parents=True, exist_ok=True)
-            print(f'Diretório static criado: {static_dir}')
+            print(f"Diretório static criado: {static_dir}")
 
         static_files = StaticFiles(
             directory=str(static_dir),
@@ -135,14 +135,16 @@ class Server:
             check_dir=True,
         )
 
-        self.app.mount('/static', static_files, name='static')
+        self.app.mount("/static", static_files, name="static")
 
     # --------------------------------------------------
     def setup_middlewares(self) -> None:
         """Configuração global de middlewares"""
 
-        origins_env = os.getenv('ORIGIN', 'http://localhost:8000')
-        allow_origins = [origin.strip() for origin in origins_env.split(',') if origin.strip()]
+        origins_env = os.getenv("ORIGIN", "http://localhost:8000")
+        allow_origins = [
+            origin.strip() for origin in origins_env.split(",") if origin.strip()
+        ]
 
         # ⚠️ Auth primeiro, CORS por último (executa ANTES na prática).
         # Motivo: CORS precisa injetar headers em TODAS as respostas,
@@ -155,8 +157,8 @@ class Server:
             CORSMiddleware,
             allow_origins=allow_origins,
             allow_credentials=True,
-            allow_methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-            allow_headers=['*'],
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["*"],
         )
 
     # --------------------------------------------------
@@ -179,66 +181,64 @@ class Server:
             return JSONResponse(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 content={
-                    'detail': jsonable_encoder(exc.errors()),
-                    'body': jsonable_encoder(exc.body),
+                    "detail": jsonable_encoder(exc.errors()),
+                    "body": jsonable_encoder(exc.body),
                 },
             )
 
         @self.app.exception_handler(404)
-        async def not_found_exception_handler(
-            request: Request, exc: Exception
-        ):
+        async def not_found_exception_handler(request: Request, exc: Exception):
             path = request.url.path
 
             # Rotas de API → JSON 404
             is_api = (
-                path.startswith('/api/')
-                or path.startswith('/auth/')
-                or path.startswith('/agendame/appointments')
-                or path.startswith('/agendame/services')
-                or path.startswith('/agendame/clients')
-                or path.startswith('/agendame/company')
-                or path.startswith('/agendame/dashboard')
-                or path.startswith('/company/')
-                or path.startswith('/clients')
-                or path.startswith('/dashboard/')
+                path.startswith("/api/")
+                or path.startswith("/auth/")
+                or path.startswith("/agendame/appointments")
+                or path.startswith("/agendame/services")
+                or path.startswith("/agendame/clients")
+                or path.startswith("/agendame/company")
+                or path.startswith("/agendame/dashboard")
+                or path.startswith("/company/")
+                or path.startswith("/clients")
+                or path.startswith("/dashboard/")
             )
 
             if is_api:
                 return JSONResponse(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    content={'detail': 'Recurso não encontrado'},
+                    content={"detail": "Recurso não encontrado"},
                 )
 
             # Páginas HTML → redireciona para /404
             return RedirectResponse(
-                url='/404',
+                url="/404",
                 status_code=status.HTTP_303_SEE_OTHER,
             )
 
     # --------------------------------------------------
-    def run(self, host: str = '0.0.0.0', port: int = 8000) -> None:
+    def run(self, host: str = "0.0.0.0", port: int = 8000) -> None:
         """Inicia o servidor"""
 
         public_base = get_public_url(port)
-        public_docs = get_public_url(port, '/docs')
+        public_docs = get_public_url(port, "/docs")
 
         print(f"\n{'=' * 50}")
-        print('🚀 Iniciando Agendame')
-        print(f'📁 Diretório estático: {static_dir}')
+        print("🚀 Iniciando Agendame")
+        print(f"📁 Diretório estático: {static_dir}")
         print(f"🌐 URL: {public_base}")
-        print(f'📚 Documentação: {public_docs}')
+        print(f"📚 Documentação: {public_docs}")
         print(f"{'=' * 50}\n")
 
         uvicorn.run(
-            'main:app',
+            "main:app",
             host=host,
             port=port,
-            reload=os.getenv('ENVIRONMENT', 'DEVELOPMENT') == 'DEVELOPMENT',
+            reload=os.getenv("ENVIRONMENT", "DEVELOPMENT") == "DEVELOPMENT",
             workers=1,
             # ⚠️ Importante para Codespaces/proxy:
             proxy_headers=True,
-            forwarded_allow_ips='*',
+            forwarded_allow_ips="*",
         )
 
 
@@ -250,5 +250,5 @@ server_instance = Server()
 app = server_instance.app
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     server_instance.run()

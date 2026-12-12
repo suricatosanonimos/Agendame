@@ -1,17 +1,16 @@
 from datetime import datetime
 from decimal import Decimal as PyDecimal
-from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 
 class UpdateServices(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    price: Optional[PyDecimal] = None
-    duration_minutes: Optional[int] = None
-    is_active: Optional[bool] = None
-    updated_at: Optional[datetime] = None
+    name: str | None = None
+    description: str | None = None
+    price: PyDecimal | None = None
+    duration_minutes: int | None = None
+    is_active: bool | None = None
+    updated_at: datetime | None = None
 
     class Config:
         json_encoders = {PyDecimal: str}

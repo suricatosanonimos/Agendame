@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -6,24 +6,24 @@ from pydantic import BaseModel
 from app.controllers.agendame.appointments import Appointments
 from app.service.jwt.depends import SystemUser, get_current_user
 
-router = APIRouter(tags=['profile'])
+router = APIRouter(tags=["profile"])
 
 
 class DayHours(BaseModel):
     """Horário de um dia. Para fechar o dia, envie open e close como null."""
 
-    open: Optional[str] = None  # formato HH:MM, ex.: '09:00'
-    close: Optional[str] = None  # formato HH:MM, ex.: '18:00'
+    open: str | None = None  # formato HH:MM, ex.: '09:00'
+    close: str | None = None  # formato HH:MM, ex.: '18:00'
 
 
 @router.put(
-    '/agendame/business-hours/profile',
-    response_model=Dict[str, Any],
+    "/agendame/business-hours/profile",
+    response_model=dict[str, Any],
 )
 async def update_business_hours(
-    business_hours: Dict[str, DayHours],
+    business_hours: dict[str, DayHours],
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Atualiza os horários de funcionamento do negócio do dono logado.
 
@@ -42,7 +42,7 @@ async def update_business_hours(
 
         return await appointments_domain.update_business_hours(
             {
-                day: {'open': hours.open, 'close': hours.close}
+                day: {"open": hours.open, "close": hours.close}
                 for day, hours in business_hours.items()
             }
         )
@@ -52,5 +52,5 @@ async def update_business_hours(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao atualizar horários de funcionamento: {str(e)}',
-        )
+            detail=f"Erro ao atualizar horários de funcionamento: {str(e)}",
+        ) from e

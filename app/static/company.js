@@ -43,10 +43,10 @@ export async function loadCompanyData() {
         // 1. Carregar dados do usuário (/auth/me) para pegar o slug
         const userResponse = await apiFetch('/auth/me');
         if (!userResponse.ok) throw new Error('Falha ao carregar dados do usuário');
-        
+
         const userData = await userResponse.json();
         console.log('📋 Dados do /auth/me:', userData);
-        
+
         // 2. Buscar os dados detalhados da empresa (/agendame/slug/info)
         let detailedCompanyData = {};
         if (userData.slug) {
@@ -61,12 +61,12 @@ export async function loadCompanyData() {
         // 3. Monta o objeto final mapeando os campos corretos
         const finalCompanyData = {
             name: detailedCompanyData.name || userData.business_name || '',
-            type: detailedCompanyData.type || '', 
+            type: detailedCompanyData.type || '',
             phone: detailedCompanyData.phone || '',
             whatsapp: detailedCompanyData.whatsapp || '',
             slug: detailedCompanyData.slug || userData.slug || '',
-            url: detailedCompanyData.url_default 
-                ? `${window.location.origin}${detailedCompanyData.url_default}` 
+            url: detailedCompanyData.url_default
+                ? `${window.location.origin}${detailedCompanyData.url_default}`
                 : (userData.slug ? `${window.location.origin}/agendame/${userData.slug}` : 'URL não configurada')
         };
 
@@ -191,8 +191,8 @@ export async function saveCompanyData() {
                 phone: result.user.phone || '',
                 whatsapp: result.user.whatsapp || '',
                 slug: result.user.business_slug || appState.company?.slug || '',
-                url: (result.user.business_slug || appState.company?.slug) ? 
-                    `${window.location.origin}/agendame/${result.user.business_slug || appState.company.slug}` : 
+                url: (result.user.business_slug || appState.company?.slug) ?
+                    `${window.location.origin}/agendame/${result.user.business_slug || appState.company.slug}` :
                     'URL não configurada'
             };
 

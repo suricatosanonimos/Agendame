@@ -398,4 +398,3 @@ except Exception as e:
 **📌 Resumo:** `MyCompany` é a **única fonte de verdade** para dados de empresa durante uma requisição, abstraindo completamente a diferença entre usuários pagos e contas de teste.
 
 ---
-

@@ -1,21 +1,18 @@
 # register_services.py
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.controllers.agendame.services import Services
-from app.models.user import Service, User
-from app.schemas.agendame.register_service import (ServiceCreate,
-                                                   ServiceResponse)
+from app.schemas.agendame.register_service import ServiceCreate, ServiceResponse
 from app.service.jwt.depends import SystemUser, get_current_user
 
-router = APIRouter(tags=['Agendame-company'])
+router = APIRouter(tags=["Agendame-company"])
 
 # TODO: Refatora mais tarde
 
 
 @router.post(
-    '/agendame/register/service',
+    "/agendame/register/service",
     response_model=ServiceResponse,
     status_code=status.HTTP_200_OK,
 )
@@ -45,8 +42,8 @@ async def register_service(
     except HTTPException:
         raise
     except Exception as e:
-        print(f'Erro ao criar serviço: {str(e)}')
+        print(f"Erro ao criar serviço: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro interno ao criar serviço: {str(e)}',
-        )
+            detail=f"Erro interno ao criar serviço: {str(e)}",
+        ) from e

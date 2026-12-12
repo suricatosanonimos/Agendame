@@ -123,7 +123,7 @@ async function loadUserData() {
 
         const response = await fetch(`${API_BASE_URL}auth/me`, {
             headers: { 'Accept': 'application/json' },
-            credentials: 'include', 
+            credentials: 'include',
         });
 
         if (response.ok) {
@@ -137,8 +137,8 @@ async function loadUserData() {
             }
 
             // Mesclar com os dados existentes
-            currentUser = { 
-                ...currentUser, 
+            currentUser = {
+                ...currentUser,
                 ...userData,
                 id: userData.id || userData.user_id
             };
@@ -225,7 +225,7 @@ async function validateTokenAndLoadUser() {
 
         if (response.ok) {
             const userData = await response.json();
-            
+
             // Normaliza ID
             if (userData.id && !userData.user_id) {
                 userData.user_id = userData.id;
@@ -233,9 +233,9 @@ async function validateTokenAndLoadUser() {
 
             const storedUser = localStorage.getItem('agendame_user');
             const localData = storedUser ? JSON.parse(storedUser) : {};
-            
-            currentUser = { 
-                ...localData, 
+
+            currentUser = {
+                ...localData,
                 ...userData,
                 id: userData.id || userData.user_id
             };

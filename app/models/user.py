@@ -4,8 +4,6 @@ Modelos atualizados com suporte a TrialAccount.
 Copie e cole no seu arquivo models.py original.
 """
 
-from datetime import datetime
-
 from tortoise import fields, models
 
 
@@ -25,13 +23,13 @@ class User(models.Model):
     # Horatios de funcionamento do salão, armazenados como JSON Padrão: Segunda a Sexta: 09:00-18:00, Sábado: 09:00-17:00, Domingo: Fechado
     business_hours = fields.JSONField(
         default={
-            'monday': {'open': '09:00', 'close': '18:00'},
-            'tuesday': {'open': '09:00', 'close': '18:00'},
-            'wednesday': {'open': '09:00', 'close': '18:00'},
-            'thursday': {'open': '09:00', 'close': '18:00'},
-            'friday': {'open': '09:00', 'close': '18:00'},
-            'saturday': {'open': '09:00', 'close': '17:00'},
-            'sunday': {'open': None, 'close': None},
+            "monday": {"open": "09:00", "close": "18:00"},
+            "tuesday": {"open": "09:00", "close": "18:00"},
+            "wednesday": {"open": "09:00", "close": "18:00"},
+            "thursday": {"open": "09:00", "close": "18:00"},
+            "friday": {"open": "09:00", "close": "18:00"},
+            "saturday": {"open": "09:00", "close": "17:00"},
+            "sunday": {"open": None, "close": None},
         }
     )
 
@@ -43,10 +41,10 @@ class User(models.Model):
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
-        table = 'users'
+        table = "users"
 
     def __str__(self):
-        return f'User: {self.business_name} ({self.email})'
+        return f"User: {self.business_name} ({self.email})"
 
 
 class Client(models.Model):
@@ -55,12 +53,10 @@ class Client(models.Model):
     id = fields.IntField(pk=True)
 
     # Duas relações possíveis
-    user = fields.ForeignKeyField(
-        'models.User', related_name='clients', null=True
-    )
+    user = fields.ForeignKeyField("models.User", related_name="clients", null=True)
 
     trial_account = fields.ForeignKeyField(
-        'models.TrialAccount', related_name='clients', null=True
+        "models.TrialAccount", related_name="clients", null=True
     )
 
     full_name = fields.CharField(max_length=200)
@@ -72,11 +68,11 @@ class Client(models.Model):
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
-        table = 'clients'
-        indexes = [('user_id', 'phone'), ('trial_account_id', 'phone')]
+        table = "clients"
+        indexes = [("user_id", "phone"), ("trial_account_id", "phone")]
 
     def __str__(self):
-        return f'Client: {self.full_name} ({self.phone})'
+        return f"Client: {self.full_name} ({self.phone})"
 
 
 class Service(models.Model):
@@ -85,12 +81,10 @@ class Service(models.Model):
     id = fields.IntField(pk=True)
 
     # Duas relações possíveis
-    user = fields.ForeignKeyField(
-        'models.User', related_name='services', null=True
-    )
+    user = fields.ForeignKeyField("models.User", related_name="services", null=True)
 
     trial_account = fields.ForeignKeyField(
-        'models.TrialAccount', related_name='services', null=True
+        "models.TrialAccount", related_name="services", null=True
     )
 
     name = fields.CharField(max_length=200)
@@ -105,42 +99,38 @@ class Service(models.Model):
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
-        table = 'services'
-        indexes = [('user_id', 'is_active'), ('trial_account_id', 'is_active')]
+        table = "services"
+        indexes = [("user_id", "is_active"), ("trial_account_id", "is_active")]
 
     def __str__(self):
-        return f'Service: {self.name} - R${self.price}'
+        return f"Service: {self.name} - R${self.price}"
 
 
 class Appointment(models.Model):
     """Modelo para agendamentos"""
 
     STATUS_CHOICES = (
-        ('scheduled', 'Agendado'),
-        ('confirmed', 'Confirmado'),
-        ('completed', 'Concluído'),
-        ('cancelled', 'Cancelado'),
-        ('no_show', 'Não Compareceu'),
+        ("scheduled", "Agendado"),
+        ("confirmed", "Confirmado"),
+        ("completed", "Concluído"),
+        ("cancelled", "Cancelado"),
+        ("no_show", "Não Compareceu"),
     )
 
     id = fields.IntField(pk=True)
 
     # Duas relações possíveis para o proprietário
-    user = fields.ForeignKeyField(
-        'models.User', related_name='appointments', null=True
-    )
+    user = fields.ForeignKeyField("models.User", related_name="appointments", null=True)
 
     trial_account = fields.ForeignKeyField(
-        'models.TrialAccount', related_name='appointments', null=True
+        "models.TrialAccount", related_name="appointments", null=True
     )
 
     # Cliente e serviço (já suportam trial via Client e Service)
     client = fields.ForeignKeyField(
-        'models.Client', related_name='appointments', null=True
+        "models.Client", related_name="appointments", null=True
     )
-    service = fields.ForeignKeyField(
-        'models.Service', related_name='appointments'
-    )
+    service = fields.ForeignKeyField("models.Service", related_name="appointments")
 
     appointment_date = fields.DateField()
     appointment_time = fields.CharField(max_length=10)
@@ -148,7 +138,7 @@ class Appointment(models.Model):
     client_phone = fields.CharField(max_length=20)
 
     status = fields.CharField(
-        max_length=20, choices=STATUS_CHOICES, default='scheduled'
+        max_length=20, choices=STATUS_CHOICES, default="scheduled"
     )
     price = fields.DecimalField(max_digits=10, decimal_places=2)
 
@@ -160,17 +150,17 @@ class Appointment(models.Model):
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
-        table = 'appointments'
+        table = "appointments"
         indexes = [
-            ('user_id', 'appointment_date', 'status'),
-            ('trial_account_id', 'appointment_date', 'status'),
-            ('user_id', 'client_phone'),
-            ('trial_account_id', 'client_phone'),
-            ('status', 'appointment_date'),
+            ("user_id", "appointment_date", "status"),
+            ("trial_account_id", "appointment_date", "status"),
+            ("user_id", "client_phone"),
+            ("trial_account_id", "client_phone"),
+            ("status", "appointment_date"),
         ]
 
     def __str__(self):
-        return f'Appointment: {self.client_name} - {self.appointment_date} {self.appointment_time}'
+        return f"Appointment: {self.client_name} - {self.appointment_date} {self.appointment_time}"
 
 
 class BusinessSettings(models.Model):
@@ -179,17 +169,15 @@ class BusinessSettings(models.Model):
     id = fields.IntField(pk=True)
 
     # Duas relações possíveis (OneToOne para cada)
-    user = fields.OneToOneField(
-        'models.User', related_name='settings', null=True
-    )
+    user = fields.OneToOneField("models.User", related_name="settings", null=True)
 
     trial_account = fields.OneToOneField(
-        'models.TrialAccount', related_name='settings', null=True
+        "models.TrialAccount", related_name="settings", null=True
     )
 
     whatsapp_message_template = fields.TextField(
-        default='Olá {client_name}! Seu horário no salão está chegando! '
-        'Você já pode vir para o seu {service_name}. Estamos te esperando!'
+        default="Olá {client_name}! Seu horário no salão está chegando! "
+        "Você já pode vir para o seu {service_name}. Estamos te esperando!"
     )
 
     time_slot_duration = fields.IntField(default=60)
@@ -205,13 +193,13 @@ class BusinessSettings(models.Model):
     custom_logo_url = fields.CharField(max_length=500, null=True)
 
     accept_online_payment = fields.BooleanField(default=False)
-    payment_methods = fields.JSONField(default=['dinheiro', 'cartão', 'pix'])
+    payment_methods = fields.JSONField(default=["dinheiro", "cartão", "pix"])
 
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
     class Meta:
-        table = 'business_settings'
+        table = "business_settings"
 
     def __str__(self):
         owner = self.user or self.trial_account

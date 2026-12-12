@@ -1,13 +1,12 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
 
 class ServiceCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
-    description: Optional[str] = None
+    description: str | None = None
     price: Decimal = Field(..., gt=0)
     duration_minutes: int = Field(..., gt=0)
     order: int = Field(default=0)
@@ -17,13 +16,13 @@ class ServiceCreate(BaseModel):
 class ServiceData(BaseModel):
     id: int
     name: str
-    description: Optional[str]
+    description: str | None
     price: str
     duration_minutes: int
     order: int
     is_active: bool
-    created_at: Optional[datetime]
-    updated_at: Optional[datetime]
+    created_at: datetime | None
+    updated_at: datetime | None
 
 
 class ServiceResponse(BaseModel):

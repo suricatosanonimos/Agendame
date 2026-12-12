@@ -87,14 +87,14 @@ export const appState = {
     // ==========================================
     // MÉTODOS UTILITÁRIOS
     // ==========================================
-    
+
     /**
      * Atualiza os dados do usuário e salva no localStorage para persistência
      */
     setUser(userData) {
         this.user = { ...this.user, ...userData };
         localStorage.setItem('agendame_user', JSON.stringify(this.user));
-        
+
         // Atualiza o slug dinamicamente se o usuário tiver um
         if (userData.slug || userData.business_slug) {
             this.companySlug = userData.slug || userData.business_slug;
@@ -116,7 +116,7 @@ export const appState = {
         this.upcomingAppointments = [];
         this.stats = { today_revenue: 0, today_appointments: 0, total_clients: 0, total_services: 0 };
         this.isLoading = false;
-        
+
         localStorage.removeItem('agendame_user');
         localStorage.removeItem('agendame_company');
         localStorage.removeItem('agendame_company_info');

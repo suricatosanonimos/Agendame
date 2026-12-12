@@ -1,5 +1,4 @@
 from datetime import date
-from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 
@@ -7,37 +6,35 @@ from app.controllers.agendame.appointments import Appointments
 from app.controllers.agendame.services import Services
 from app.service.jwt.depends import SystemUser, get_current_user
 
-router = APIRouter(tags=['Cliente - Serviços e Agendamentos'])
+router = APIRouter(tags=["Cliente - Serviços e Agendamentos"])
 
 # ============================================================================
 # ROTAS PÚBLICAS (para clientes)
 # ============================================================================
 
 
-@router.get('/services/{company_identifier}')
+@router.get("/services/{company_identifier}")
 async def list_services_for_customers(
     company_identifier: str,
-    search_by: Optional[str] = Query(
-        'auto',
+    search_by: str | None = Query(
+        "auto",
         description="Como buscar a empresa: 'auto' (tenta slug, username, nome), 'slug', 'username', 'name'",
     ),
-    filter_by: Optional[str] = Query(
+    filter_by: str | None = Query(
         None,
-        description='Campo para filtrar os serviços (ex: name, duration_minutes)',
+        description="Campo para filtrar os serviços (ex: name, duration_minutes)",
     ),
-    filter_value: Optional[str] = Query(
-        None, description='Valor para filtrar (usado com filter_by)'
+    filter_value: str | None = Query(
+        None, description="Valor para filtrar (usado com filter_by)"
     ),
-    is_active: bool = Query(
-        True, description='Filtrar apenas serviços ativos'
-    ),
-    order_by: Optional[str] = Query(
+    is_active: bool = Query(True, description="Filtrar apenas serviços ativos"),
+    order_by: str | None = Query(
         None,
-        description='Campos para ordenação separados por vírgula (ex: price, name)',
+        description="Campos para ordenação separados por vírgula (ex: price, name)",
     ),
-    include_inactive: Optional[bool] = Query(
+    include_inactive: bool | None = Query(
         False,
-        description='Incluir serviços inativos (sobrescreve is_active se True)',
+        description="Incluir serviços inativos (sobrescreve is_active se True)",
         include_in_schema=False,
     ),
 ):
@@ -72,7 +69,7 @@ async def list_services_for_customers(
         order_by_list = None
         if order_by:
             order_by_list = [
-                field.strip() for field in order_by.split(',') if field.strip()
+                field.strip() for field in order_by.split(",") if field.strip()
             ]
 
         services = await services_domain.get_services_by_identifier(
@@ -86,41 +83,41 @@ async def list_services_for_customers(
 
         company_info = await services_domain.get_company_info(
             decoded_identifier, search_by
-        )   # type:ignore
+        )  # type:ignore
 
         return {
-            'company': company_info.get('business_name', decoded_identifier),
-            'company_slug': company_info.get('business_slug'),
-            'company_username': company_info.get('username'),
-            'services': services,
-            'total_services': len(services),
-            'filters_applied': {
-                'search_by': search_by,
-                'filter_by': filter_by,
-                'filter_value': filter_value,
-                'is_active': final_is_active,
+            "company": company_info.get("business_name", decoded_identifier),
+            "company_slug": company_info.get("business_slug"),
+            "company_username": company_info.get("username"),
+            "services": services,
+            "total_services": len(services),
+            "filters_applied": {
+                "search_by": search_by,
+                "filter_by": filter_by,
+                "filter_value": filter_value,
+                "is_active": final_is_active,
             },
         }
 
     except HTTPException as e:
         raise e
     except Exception as e:
-        print(f'Erro ao listar serviços: {str(e)}')
+        print(f"Erro ao listar serviços: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Erro interno ao processar solicitação',
-        )
+            detail="Erro interno ao processar solicitação",
+        ) from e
 
 
-@router.get('/services/{company_identifier}/available-times')
+@router.get("/services/{company_identifier}/available-times")
 async def get_available_times(
     company_identifier: str,
-    service_id: int = Query(..., description='ID do serviço'),
+    service_id: int = Query(..., description="ID do serviço"),
     date: date = Query(
-        ..., description='Data para consultar disponibilidade (YYYY-MM-DD)'
+        ..., description="Data para consultar disponibilidade (YYYY-MM-DD)"
     ),
     search_by: str = Query(
-        'auto', description='Tipo de busca: auto, slug, username, name'
+        "auto", description="Tipo de busca: auto, slug, username, name"
     ),
 ):
     """
@@ -148,31 +145,23 @@ async def get_available_times(
     except HTTPException as e:
         raise e
     except Exception as e:
-        print(f'Erro ao consultar horários: {str(e)}')
+        print(f"Erro ao consultar horários: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Erro interno ao processar solicitação',
-        )
+            detail="Erro interno ao processar solicitação",
+        ) from e
 
 
-@router.post('/services/{company_identifier}/book')
+@router.post("/services/{company_identifier}/book")
 async def book_appointment(
     company_identifier: str,
-    service_id: int = Body(..., description='ID do serviço'),
-    appointment_date: date = Body(
-        ..., description='Data do agendamento (YYYY-MM-DD)'
-    ),
-    appointment_time: str = Body(
-        ..., description='Hora do agendamento (HH:MM)'
-    ),
-    client_name: str = Body(
-        ..., description='Nome do cliente', max_length=200
-    ),
-    client_phone: str = Body(
-        ..., description='Telefone do cliente', max_length=20
-    ),
-    search_by: str = Body('auto', description='Tipo de busca'),
-    notes: Optional[str] = Body(None, description='Observações adicionais'),
+    service_id: int = Body(..., description="ID do serviço"),
+    appointment_date: date = Body(..., description="Data do agendamento (YYYY-MM-DD)"),
+    appointment_time: str = Body(..., description="Hora do agendamento (HH:MM)"),
+    client_name: str = Body(..., description="Nome do cliente", max_length=200),
+    client_phone: str = Body(..., description="Telefone do cliente", max_length=20),
+    search_by: str = Body("auto", description="Tipo de busca"),
+    notes: str | None = Body(None, description="Observações adicionais"),
 ):
     """
     Realiza um novo agendamento.
@@ -212,11 +201,11 @@ async def book_appointment(
     except HTTPException as e:
         raise e
     except Exception as e:
-        print(f'Erro ao criar agendamento: {str(e)}')
+        print(f"Erro ao criar agendamento: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Erro interno ao processar solicitação',
-        )
+            detail="Erro interno ao processar solicitação",
+        ) from e
 
 
 # ============================================================================
@@ -224,16 +213,12 @@ async def book_appointment(
 # ============================================================================
 
 
-@router.get('/company/appointments', tags=['Empresa - Agendamentos'])
+@router.get("/company/appointments", tags=["Empresa - Agendamentos"])
 async def list_company_appointments(
     current_user: SystemUser = Depends(get_current_user),
-    start_date: Optional[date] = Query(
-        None, description='Data inicial (YYYY-MM-DD)'
-    ),
-    end_date: Optional[date] = Query(
-        None, description='Data final (YYYY-MM-DD)'
-    ),
-    status: Optional[str] = Query(None, description='Status do agendamento'),
+    start_date: date | None = Query(None, description="Data inicial (YYYY-MM-DD)"),
+    end_date: date | None = Query(None, description="Data final (YYYY-MM-DD)"),
+    status: str | None = Query(None, description="Status do agendamento"),
 ):
     """
     Lista agendamentos da empresa (uso interno).
@@ -251,25 +236,23 @@ async def list_company_appointments(
             start_date=start_date, end_date=end_date, status=status
         )
 
-        return {'appointments': appointments, 'total': len(appointments)}
+        return {"appointments": appointments, "total": len(appointments)}
 
     except HTTPException as e:
         raise e
     except Exception as e:
-        print(f'Erro ao listar agendamentos: {str(e)}')
+        print(f"Erro ao listar agendamentos: {str(e)}")
         raise HTTPException(
             status_code=500,  # TODO: Usar status.HTTP_500_INTERNAL_SERVER_ERROR
-            detail='Erro interno ao processar solicitação',
-        )
+            detail="Erro interno ao processar solicitação",
+        ) from e
 
 
 # Rotas adicionais para empresa (se precisar)
-@router.get('/company/services', tags=['Empresa - Serviços'])
+@router.get("/company/services", tags=["Empresa - Serviços"])
 async def list_company_services(
     current_user: SystemUser = Depends(get_current_user),
-    is_active: Optional[bool] = Query(
-        None, description='Filtrar por status ativo'
-    ),
+    is_active: bool | None = Query(None, description="Filtrar por status ativo"),
 ):
     """
     Lista serviços da empresa (uso interno).
@@ -280,13 +263,13 @@ async def list_company_services(
 
         services = await services_domain.get_services(is_active=is_active)
 
-        return {'services': services, 'total': len(services)}
+        return {"services": services, "total": len(services)}
 
     except HTTPException as e:
         raise e
     except Exception as e:
-        print(f'Erro ao listar serviços: {str(e)}')
+        print(f"Erro ao listar serviços: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Erro interno ao processar solicitação',
-        )
+            detail="Erro interno ao processar solicitação",
+        ) from e

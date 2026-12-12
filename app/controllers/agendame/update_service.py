@@ -13,7 +13,7 @@ async def update_one_service(service_id: int, user_id: int, data: dict):
     if not service:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Serviço não encontrado',
+            detail="Serviço não encontrado",
         )
 
     # Atualização dinâmica (só campos enviados)
@@ -24,7 +24,7 @@ async def update_one_service(service_id: int, user_id: int, data: dict):
     await service.save()
 
     return {
-        'status': 'success',
-        'message': 'Serviço atualizado com sucesso',
-        'service_id': service.id,
+        "status": "success",
+        "message": "Serviço atualizado com sucesso",
+        "service_id": service.id,
     }

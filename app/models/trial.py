@@ -1,5 +1,4 @@
 # trial.py
-from datetime import datetime
 
 from tortoise import fields, models
 
@@ -25,13 +24,13 @@ class TrialAccount(models.Model):
     # Configurações do salão
     business_hours = fields.JSONField(
         default={
-            'monday': {'open': '09:00', 'close': '18:00'},
-            'tuesday': {'open': '09:00', 'close': '18:00'},
-            'wednesday': {'open': '09:00', 'close': '18:00'},
-            'thursday': {'open': '09:00', 'close': '18:00'},
-            'friday': {'open': '09:00', 'close': '18:00'},
-            'saturday': {'open': '09:00', 'close': '17:00'},
-            'sunday': {'open': None, 'close': None},
+            "monday": {"open": "09:00", "close": "18:00"},
+            "tuesday": {"open": "09:00", "close": "18:00"},
+            "wednesday": {"open": "09:00", "close": "18:00"},
+            "thursday": {"open": "09:00", "close": "18:00"},
+            "friday": {"open": "09:00", "close": "18:00"},
+            "saturday": {"open": "09:00", "close": "17:00"},
+            "sunday": {"open": None, "close": None},
         }
     )
 
@@ -43,5 +42,5 @@ class TrialAccount(models.Model):
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
-    class Meta:   # type: ignore
-        table = 'trial'
+    class Meta:  # type: ignore
+        table = "trial"

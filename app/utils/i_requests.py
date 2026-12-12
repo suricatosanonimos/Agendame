@@ -8,19 +8,17 @@ Caso contrário, retorna None ou levanta uma exceção.
 """
 
 import logging
-from typing import Optional, Union
 
 from tortoise.exceptions import DoesNotExist
 
 from app.models.trial import TrialAccount
 from app.models.user import User
 
-
 # Instanciação do logger
 logger = logging.getLogger(__name__)
 
 
-async def company_exist(companyID: int) -> Optional[Union[User, TrialAccount]]:
+async def company_exist(companyID: int) -> User | TrialAccount | None:
     """
     Busca uma empresa pelo ID e retorna o objeto User correspondente.
 
@@ -44,14 +42,14 @@ async def company_exist(companyID: int) -> Optional[Union[User, TrialAccount]]:
     try:
         # Verificando se companyID é um int
         if not isinstance(companyID, int):
-            raise ValueError('O ID da empresa deve ser um número inteiro.')
+            raise ValueError("O ID da empresa deve ser um número inteiro.")
 
         # Busca a empresa pelo ID
         # get_or_none já retorna None se não encontrar, não precisa fazer filter depois
         company = await User.get_or_none(id=companyID)
         if company:
             return company  # Retorna o objeto User ou None
-        
+
         # Buscar por usuario trial de 7 dias
         company_trial = await TrialAccount.get_or_none(id=companyID)
         return company_trial
@@ -60,10 +58,10 @@ async def company_exist(companyID: int) -> Optional[Union[User, TrialAccount]]:
         # Esta exceção só será levantada se usarmos User.get() ao invés de User.get_or_none()
         # Pode ser mantida para compatibilidade ou removida se usar apenas get_or_none()
         raise DoesNotExist(
-            'A busca pela empresa não teve um resultado satisfatório.'
-        )
+            "A busca pela empresa não teve um resultado satisfatório."
+        ) from None
 
     except Exception as e:
         # Log de erro para debugging
-        logger.error(f'Erro ao buscar company: {str(e)}')
+        logger.error(f"Erro ao buscar company: {str(e)}")
         return None

@@ -1,6 +1,5 @@
 from datetime import date, timedelta
-
-from typing import Any, Dict, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -14,15 +13,15 @@ from app.schemas.agendame.appointments import (
 )
 from app.service.jwt.depends import SystemUser, get_current_user
 
-router = APIRouter(tags=['Agendame - Agendamentos'])
+router = APIRouter(tags=["Agendame - Agendamentos"])
 
 # Status aceitos para um agendamento
 VALID_STATUSES = (
-    'scheduled',
-    'confirmed',
-    'completed',
-    'cancelled',
-    'no_show',
+    "scheduled",
+    "confirmed",
+    "completed",
+    "cancelled",
+    "no_show",
 )
 
 
@@ -35,11 +34,12 @@ VALID_STATUSES = (
 # Listagens (painel da empresa)
 # ---------------------------------------------------------------------------
 
-@router.post('/agendame/appointments', response_model=AppointmentsListResponse)
+
+@router.post("/agendame/appointments", response_model=AppointmentsListResponse)
 async def get_company_appointments(
     filter_data: AppointmentsFilter,
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Busca agendamentos da empresa do usuário logado.
     Pode filtrar por data, status, cliente ou serviço, com paginação.
@@ -58,21 +58,21 @@ async def get_company_appointments(
             for apt in appointments_list
             if (
                 not filter_data.client_name
-                or filter_data.client_name.lower() in apt['client']['name'].lower()
+                or filter_data.client_name.lower() in apt["client"]["name"].lower()
             )
             and (
                 not filter_data.service_id
-                or apt['service']['id'] == filter_data.service_id
+                or apt["service"]["id"] == filter_data.service_id
             )
         ]
 
         offset, limit = filter_data.offset, filter_data.limit
 
         return {
-            'appointments': filtered_appointments[offset : offset + limit],
-            'total': len(filtered_appointments),
-            'offset': offset,
-            'limit': limit,
+            "appointments": filtered_appointments[offset : offset + limit],
+            "total": len(filtered_appointments),
+            "offset": offset,
+            "limit": limit,
         }
 
     except HTTPException:
@@ -80,15 +80,15 @@ async def get_company_appointments(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar agendamentos: {str(e)}',
-        )
+            detail=f"Erro ao buscar agendamentos: {str(e)}",
+        ) from e
 
 
-@router.get('/agendame/appointments/today', response_model=AppointmentsListResponse)
+@router.get("/agendame/appointments/today", response_model=AppointmentsListResponse)
 async def get_today_appointments(
     current_user: SystemUser = Depends(get_current_user),
-    status_filter: Optional[str] = Query(None, description='Filtrar por status'),
-) -> Dict[str, Any]:
+    status_filter: str | None = Query(None, description="Filtrar por status"),
+) -> dict[str, Any]:
     """
     Busca agendamentos de hoje da empresa.
     """
@@ -101,10 +101,10 @@ async def get_today_appointments(
         )
 
         return {
-            'appointments': appointments_list,
-            'total': len(appointments_list),
-            'offset': 0,
-            'limit': len(appointments_list),
+            "appointments": appointments_list,
+            "total": len(appointments_list),
+            "offset": 0,
+            "limit": len(appointments_list),
         }
 
     except HTTPException:
@@ -112,15 +112,15 @@ async def get_today_appointments(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar agendamentos de hoje: {str(e)}',
-        )
+            detail=f"Erro ao buscar agendamentos de hoje: {str(e)}",
+        ) from e
 
 
-@router.get('/agendame/appointments/upcoming')
+@router.get("/agendame/appointments/upcoming")
 async def get_upcoming_appointments(
-    days: int = Query(7, description='Número de dias a frente'),
+    days: int = Query(7, description="Número de dias a frente"),
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Busca agendamentos de hoje até os próximos `days` dias.
     """
@@ -135,10 +135,10 @@ async def get_upcoming_appointments(
         )
 
         return {
-            'appointments': appointments_list,
-            'total': len(appointments_list),
-            'start_date': today.isoformat(),
-            'end_date': end_date.isoformat(),
+            "appointments": appointments_list,
+            "total": len(appointments_list),
+            "start_date": today.isoformat(),
+            "end_date": end_date.isoformat(),
         }
 
     except HTTPException:
@@ -146,22 +146,23 @@ async def get_upcoming_appointments(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar agendamentos futuros: {str(e)}',
-        )
+            detail=f"Erro ao buscar agendamentos futuros: {str(e)}",
+        ) from e
 
 
 # ---------------------------------------------------------------------------
 # Disponibilidade e criação (painel da empresa)
 # ---------------------------------------------------------------------------
 
-@router.get('/agendame/appointments/available-times')
+
+@router.get("/agendame/appointments/available-times")
 async def get_available_times(
     service_id: int,
     target_date: date = Query(
-        ..., alias='date', description='Data para verificar disponibilidade'
+        ..., alias="date", description="Data para verificar disponibilidade"
     ),
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Retorna horários disponíveis para um serviço em uma data específica.
     """
@@ -177,15 +178,15 @@ async def get_available_times(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar horários disponíveis: {str(e)}',
-        )
+            detail=f"Erro ao buscar horários disponíveis: {str(e)}",
+        ) from e
 
 
-@router.post('/agendame/appointments/create', response_model=AppointmentCreatedResponse)
+@router.post("/agendame/appointments/create", response_model=AppointmentCreatedResponse)
 async def create_appointment_internal(
     appointment_data: CreateAppointmentInternal,
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Cria um novo agendamento internamente (pelo painel da empresa).
     """
@@ -201,19 +202,19 @@ async def create_appointment_internal(
             notes=appointment_data.notes,
         )
 
-        confirmation = result['confirmation']
+        confirmation = result["confirmation"]
 
         return {
-            'id': result['appointment_id'],
-            'client_name': appointment_data.client_name,
-            'client_phone': appointment_data.client_phone,
-            'service_name': confirmation['service']['name'],
-            'appointment_date': appointment_data.appointment_date,
-            'appointment_time': appointment_data.appointment_time,
-            'price': confirmation['service']['price'],
-            'status': 'scheduled',
-            'confirmation_code': confirmation['appointment']['confirmation_code'],
-            'message': confirmation['message'],
+            "id": result["appointment_id"],
+            "client_name": appointment_data.client_name,
+            "client_phone": appointment_data.client_phone,
+            "service_name": confirmation["service"]["name"],
+            "appointment_date": appointment_data.appointment_date,
+            "appointment_time": appointment_data.appointment_time,
+            "price": confirmation["service"]["price"],
+            "status": "scheduled",
+            "confirmation_code": confirmation["appointment"]["confirmation_code"],
+            "message": confirmation["message"],
         }
 
     except HTTPException:
@@ -221,32 +222,31 @@ async def create_appointment_internal(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao criar agendamento: {str(e)}',
-        )
+            detail=f"Erro ao criar agendamento: {str(e)}",
+        ) from e
 
 
 # ---------------------------------------------------------------------------
 # Rotas públicas (chat da empresa) - não exigem autenticação
 # ---------------------------------------------------------------------------
 
-@router.post('/agendame/appointments/public/create')
+
+@router.post("/agendame/appointments/public/create")
 async def create_public_appointment(
     service_id: int,
     appointment_date: date,
     appointment_time: str,
     client_name: str,
     client_phone: str,
-    company_slug: str = Query(..., description='Slug da empresa'),
-    notes: Optional[str] = None,
-) -> Dict[str, Any]:
+    company_slug: str = Query(..., description="Slug da empresa"),
+    notes: str | None = None,
+) -> dict[str, Any]:
     """
     Cria um agendamento público (pelo chat da empresa).
     A empresa é identificada pelo slug.
     """
     try:
-        appointments_domain = Appointments(
-            target_company_business_slug=company_slug
-        )
+        appointments_domain = Appointments(target_company_business_slug=company_slug)
 
         return await appointments_domain.create_appointment(
             service_id=service_id,
@@ -255,7 +255,7 @@ async def create_public_appointment(
             client_name=client_name,
             client_phone=client_phone,
             identifier=company_slug,
-            search_type='slug',
+            search_type="slug",
             notes=notes,
         )
 
@@ -264,32 +264,30 @@ async def create_public_appointment(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao criar agendamento: {str(e)}',
-        )
+            detail=f"Erro ao criar agendamento: {str(e)}",
+        ) from e
 
 
-@router.get('/agendame/appointments/public/available-times')
+@router.get("/agendame/appointments/public/available-times")
 async def get_public_available_times(
     service_id: int,
     target_date: date = Query(
-        ..., alias='date', description='Data para verificar disponibilidade'
+        ..., alias="date", description="Data para verificar disponibilidade"
     ),
-    company_slug: str = Query(..., description='Slug da empresa'),
-) -> Dict[str, Any]:
+    company_slug: str = Query(..., description="Slug da empresa"),
+) -> dict[str, Any]:
     """
     Retorna horários disponíveis para agendamento público.
     A empresa é identificada pelo slug.
     """
     try:
-        appointments_domain = Appointments(
-            target_company_business_slug=company_slug
-        )
+        appointments_domain = Appointments(target_company_business_slug=company_slug)
 
         return await appointments_domain.get_available_times(
             service_id=service_id,
             target_date=target_date,
             identifier=company_slug,
-            search_type='slug',
+            search_type="slug",
         )
 
     except HTTPException:
@@ -297,22 +295,23 @@ async def get_public_available_times(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar horários disponíveis: {str(e)}',
-        )
+            detail=f"Erro ao buscar horários disponíveis: {str(e)}",
+        ) from e
 
 
 # ---------------------------------------------------------------------------
 # Rotas por ID (sempre por último, por serem dinâmicas)
 # ---------------------------------------------------------------------------
 
-@router.put('/agendame/appointments/{appointment_id}/status')
+
+@router.put("/agendame/appointments/{appointment_id}/status")
 async def update_appointment_status(
     appointment_id: int,
     status_value: str = Query(
-        ..., alias='status', description='Novo status do agendamento'
+        ..., alias="status", description="Novo status do agendamento"
     ),
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Atualiza o status de um agendamento.
     Status válidos: scheduled, confirmed, completed, cancelled, no_show
@@ -329,14 +328,14 @@ async def update_appointment_status(
         # Passamos um dict simples apenas com o status
         await appointments_domain.update_one_appointments(
             target_appointment=appointment_id,
-            schema={'status': status_value}, 
+            schema={"status": status_value},
         )
 
         return {
-            'success': True,
-            'message': f"Status do agendamento atualizado para '{status_value}'",
-            'appointment_id': appointment_id,
-            'status': status_value,
+            "success": True,
+            "message": f"Status do agendamento atualizado para '{status_value}'",
+            "appointment_id": appointment_id,
+            "status": status_value,
         }
 
     except HTTPException:
@@ -344,16 +343,16 @@ async def update_appointment_status(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao atualizar status: {str(e)}',
-        )
+            detail=f"Erro ao atualizar status: {str(e)}",
+        ) from e
 
 
-@router.put('/agendame/appointments/{appointment_id}')
+@router.put("/agendame/appointments/{appointment_id}")
 async def update_appointment(
     appointment_id: int,
     update_data: UpdateAppointmentSchema,
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Atualiza um agendamento existente.
     Apenas os campos enviados no JSON serão atualizados no banco.
@@ -366,8 +365,7 @@ async def update_appointment(
         payload = update_data.model_dump(exclude_unset=True)
 
         return await appointments_domain.update_one_appointments(
-            target_appointment=appointment_id, 
-            schema=payload 
+            target_appointment=appointment_id, schema=payload
         )
 
     except HTTPException:
@@ -375,15 +373,15 @@ async def update_appointment(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao atualizar agendamento: {str(e)}',
-        )
+            detail=f"Erro ao atualizar agendamento: {str(e)}",
+        ) from e
 
 
-@router.get('/agendame/appointments/{appointment_id}')
+@router.get("/agendame/appointments/{appointment_id}")
 async def get_appointment_details(
     appointment_id: int,
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Busca detalhes de um agendamento específico.
     """
@@ -393,14 +391,14 @@ async def get_appointment_details(
         appointments_list = await appointments_domain.get_company_appointments()
 
         appointment = next(
-            (apt for apt in appointments_list if apt['id'] == appointment_id),
+            (apt for apt in appointments_list if apt["id"] == appointment_id),
             None,
         )
 
         if not appointment:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail='Agendamento não encontrado',
+                detail="Agendamento não encontrado",
             )
 
         return appointment
@@ -410,15 +408,15 @@ async def get_appointment_details(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao buscar detalhes do agendamento: {str(e)}',
-        )
+            detail=f"Erro ao buscar detalhes do agendamento: {str(e)}",
+        ) from e
 
 
-@router.delete('/agendame/appointments/{appointment_id}')
+@router.delete("/agendame/appointments/{appointment_id}")
 async def delete_appointment(
     appointment_id: int,
     current_user: SystemUser = Depends(get_current_user),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Remove um agendamento da empresa do usuário logado.
     """
@@ -434,5 +432,5 @@ async def delete_appointment(
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Erro ao remover agendamento: {str(e)}',
-        )
+            detail=f"Erro ao remover agendamento: {str(e)}",
+        ) from e

@@ -70,7 +70,7 @@ function handleTabClick(e) {
  */
 export function switchTab(tabId) {
     if (!tabId) return;
-    
+
     // Se clicar na mesma aba, não faz nada
     if (tabsCache.lastActiveTab === tabId) return;
 
@@ -160,13 +160,13 @@ async function loadTabData(tabId) {
 async function loadTabModule(tabKey, modulePath, functionName) {
     try {
         // console.log(`📦 Carregando módulo para ${tabKey}...`);
-        
+
         const module = await import(modulePath);
-        
+
         if (module[functionName]) {
             return await module[functionName]();
         }
-        
+
         return null;
     } catch (error) {
         console.error(`Erro ao carregar módulo ${modulePath}:`, error);
